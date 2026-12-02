@@ -280,17 +280,6 @@ export default function AddScreen() {
 
   const unitLabel = reference?.units.find((option) => option.value === unit)?.label ?? unit;
 
-  /** Les unités proposées au frais pesé : sa famille, et rien d'autre. */
-  const freshWeighedUnits = useMemo(
-    () =>
-      (reference?.units ?? []).filter((option) =>
-        unit === 'ml' || unit === 'cl' || unit === 'l'
-          ? option.value === 'ml' || option.value === 'cl' || option.value === 'l'
-          : option.value === 'g' || option.value === 'kg',
-      ),
-    [reference?.units, unit],
-  );
-
   function updateBatch(id: number, changes: Partial<Batch>) {
     setBatches((current) =>
       current.map((batch) => (batch.id === id ? { ...batch, ...changes } : batch)),
@@ -511,9 +500,13 @@ export default function AddScreen() {
             keyboardType="decimal-pad"
             placeholder="ex. 500"
           />
+          {/* Toutes les unités, toujours. Ne proposer que la famille de l'unité
+              en cours enfermait l'aliment dans les grammes devinés au départ :
+              ni millilitres ni pièces n'étaient atteignables. Choisir « pièce »
+              ou « portion » bascule sur le compteur ci-dessus. */}
           <Text style={styles.fieldLabel}>Unité</Text>
           <View style={styles.chips}>
-            {freshWeighedUnits.map((option) => (
+            {compatibleUnits.map((option) => (
               <Chip
                 key={option.value}
                 label={option.label}
@@ -522,16 +515,6 @@ export default function AddScreen() {
               />
             ))}
           </View>
-          {profile?.naturalUnit && isCountedUnit(profile.naturalUnit) ? (
-            <Pressable
-              onPress={() => switchCounting(profile.naturalUnit as Unit)}
-              accessibilityRole="button"
-              accessibilityLabel="Compter à l'unité plutôt que peser"
-              style={styles.switchLink}
-            >
-              <Text style={styles.switchLinkText}>Je préfère les compter ›</Text>
-            </Pressable>
-          ) : null}
         </>
       ) : (
         /* Produit conditionné : « exemplaires × contenance » décrit exactement ce
