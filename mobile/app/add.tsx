@@ -404,6 +404,27 @@ export default function AddScreen() {
 
   const compatibleUnits = reference?.units ?? [];
 
+  /**
+   * Le choix de l'unité, identique dans les trois formulaires et toujours visible.
+   * Le compteur de la ciboulette ou de la courgette le cachait : passer aux grammes
+   * tenait à un petit lien, et l'on croyait l'unité imposée.
+   */
+  const unitChips = (
+    <>
+      <Text style={styles.fieldLabel}>Unité</Text>
+      <View style={styles.chips}>
+        {compatibleUnits.map((option) => (
+          <Chip
+            key={option.value}
+            label={option.label}
+            selected={unit === option.value}
+            onPress={() => switchCounting(option.value as Unit)}
+          />
+        ))}
+      </View>
+    </>
+  );
+
   return (
     // « Note » et le bouton d'envoi sont les deux derniers éléments de la page :
     // ouvrir le clavier sur la note masquait le bouton qui valide le formulaire.
@@ -480,14 +501,7 @@ export default function AddScreen() {
               {formatNumber(total)} {countedLabel} au total, réparties par date ci-dessous.
             </Text>
           )}
-          <Pressable
-            onPress={() => switchCounting('g')}
-            accessibilityRole="button"
-            accessibilityLabel="Compter en grammes plutôt qu'à l'unité"
-            style={styles.switchLink}
-          >
-            <Text style={styles.switchLinkText}>Je préfère le peser ›</Text>
-          </Pressable>
+          {unitChips}
         </>
       ) : isFresh ? (
         /* Frais mais pesé — 500 g de champignons, 1,5 kg de pommes de terre.
@@ -500,21 +514,9 @@ export default function AddScreen() {
             keyboardType="decimal-pad"
             placeholder="ex. 500"
           />
-          {/* Toutes les unités, toujours. Ne proposer que la famille de l'unité
-              en cours enfermait l'aliment dans les grammes devinés au départ :
-              ni millilitres ni pièces n'étaient atteignables. Choisir « pièce »
-              ou « portion » bascule sur le compteur ci-dessus. */}
-          <Text style={styles.fieldLabel}>Unité</Text>
-          <View style={styles.chips}>
-            {compatibleUnits.map((option) => (
-              <Chip
-                key={option.value}
-                label={option.label}
-                selected={unit === option.value}
-                onPress={() => switchCounting(option.value as Unit)}
-              />
-            ))}
-          </View>
+          {/* Toutes les unités, toujours : ne proposer que la famille de l'unité
+              en cours enfermait l'aliment dans les grammes devinés au départ. */}
+          {unitChips}
         </>
       ) : (
         /* Produit conditionné : « exemplaires × contenance » décrit exactement ce
@@ -533,17 +535,7 @@ export default function AddScreen() {
             hint="Le contenu d'UN paquet, pas le total : 3 sachets de 500 g, c'est 500."
           />
 
-          <Text style={styles.fieldLabel}>Unité</Text>
-          <View style={styles.chips}>
-            {compatibleUnits.map((option) => (
-              <Chip
-                key={option.value}
-                label={option.label}
-                selected={unit === option.value}
-                onPress={() => switchCounting(option.value as Unit)}
-              />
-            ))}
-          </View>
+          {unitChips}
         </>
       )}
 
@@ -827,8 +819,6 @@ const styles = StyleSheet.create({
   fieldLabel: { ...text.label, marginBottom: spacing.sm },
   chips: { flexDirection: 'row', flexWrap: 'wrap' },
   help: { ...text.small, marginBottom: spacing.md },
-  switchLink: { alignSelf: 'flex-end', paddingVertical: spacing.sm, marginBottom: spacing.md },
-  switchLinkText: { ...text.small, color: colors.ink, fontFamily: font.sansMedium },
   /** Le total est une donnée calculée : c'est la voix machine qui la porte. */
   total: {
     fontFamily: font.monoMedium,
