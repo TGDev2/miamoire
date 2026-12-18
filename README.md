@@ -1205,6 +1205,12 @@ voir une dépendance qu'un contrôleur a simplement oublié de déclarer.
 - **Lot archivé par erreur** — l'archivage ne retire rien : le lot revient avec sa
   quantité, son exemplaire entamé et son historique. Le filtre « Archivés » de
   l'onglet Stock le retrouve.
+- **Serveur injoignable à l'ouverture de l'application** — seul un code refusé
+  (401 ou 404 : code régénéré ailleurs, foyer supprimé) ramène à la mise en route.
+  Une panne de réseau ou un serveur en erreur affiche « Serveur injoignable » avec
+  un bouton « Réessayer » et l'adresse du serveur : le foyer reste enregistré sur le
+  téléphone, et la mise en route n'est pas proposée, car y créer un foyer
+  remplacerait le code conservé.
 - **Serveur injoignable pendant le chargement d'une recette enregistrée** — un 404
   seul conclut à « Recette introuvable » ; une panne s'affiche comme une panne, avec
   un bouton « Réessayer ». Annoncer la disparition d'une recette qui n'a pas bougé

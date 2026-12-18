@@ -28,9 +28,11 @@ function TabLabel({ children, focused }: { children: React.ReactNode; focused: b
 }
 
 export default function TabsLayout() {
-  const { isReady, isLoading } = useSession();
+  const { isReady, isLoading, isUnreachable } = useSession();
 
   if (isLoading) return <Loader />;
+  // During an outage, a notification or a deep link lands on the retry screen, not on setup.
+  if (isUnreachable) return <Redirect href="/" />;
   if (!isReady) return <Redirect href="/setup" />;
 
   return (

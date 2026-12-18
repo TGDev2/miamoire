@@ -1,4 +1,5 @@
 import { getApiBaseUrl } from './config';
+import { shouldSignOut } from './failures';
 import type {
   ConfirmationResponse,
   ConsumptionLine,
@@ -241,7 +242,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
         : `Erreur ${response.status}`;
 
     // Le code n'ouvre plus ce foyer : inutile de le réessayer sur chaque écran.
-    if (response.status === 401 && !anonymous) onUnauthorized?.();
+    if (shouldSignOut(response.status, anonymous)) onUnauthorized?.();
 
     const code =
       payload && typeof payload === 'object' && 'code' in payload
