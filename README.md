@@ -199,6 +199,18 @@ Il n'existe **aucune route qui énumère les foyers** : on rejoint un foyer par 
 code, jamais en le choisissant dans une liste. La création et l'adhésion, seuls
 points d'entrée ouverts sans code, sont limitées en débit par adresse IP.
 
+Les deux routes qui appellent un modèle — quota gratuit ou clé payante — sont
+plafonnées à la fois **par foyer et par adresse IP** : `POST /recipes/suggest` à
+30 appels par heure, `POST /grocery-returns/receipt` à 10 par heure. Le plafond par
+adresse compte : créer un foyer étant public, un plafond par foyer seul se
+contournerait en en créant d'autres. L'action porte l'attribut `#[ModelCall]` ;
+`ModelCallThrottleListener` authentifie le foyer **avant** de consommer quoi que ce
+soit — un appelant sans code reçoit son 400, 401 ou 404 et n'entame aucun plafond —
+puis répond `429` avec `{"error": "Trop de demandes en peu de temps. Réessayez dans
+quelques minutes."}`, message que l'application affiche tel quel. La lecture d'un
+ticket, elle, refuse aussi un appelant non authentifié avant de lire son corps, et
+compte les photos comme elle borne leur taille avant d'en décoder une seule.
+
 Un foyer dépourvu de code — antérieur à cette version — est **refusé**, jamais
 laissé passer. `php bin/console app:households:issue-keys` lui en délivre un et
 l'affiche ; c'est le seul instant où il est lisible.
@@ -825,7 +837,7 @@ Quelle que soit la plateforme, la marche à suivre est la même :
 | `APP_ENV` | `prod` |
 | `APP_SECRET` | **un nouveau secret**, jamais celui du dépôt : `openssl rand -hex 32` |
 | `DATABASE_URL` | fourni par la base managée ; ajouter `?sslmode=require` |
-| `TRUSTED_PROXIES` | `REMOTE_ADDR` — sans quoi la limitation de débit compte tous les visiteurs comme un seul |
+| `TRUSTED_PROXIES` | `REMOTE_ADDR` — sans quoi la limitation de débit compte tous les visiteurs comme un seul : création de foyer (5 par heure), mais aussi suggestions de recettes (30 par heure) et lecture de tickets (10 par heure), plafonnées par adresse en plus du foyer |
 | `CORS_ALLOW_ORIGIN` | `^$` : l'application mobile n'est pas un navigateur, aucune origine n'a à être autorisée |
 | `GEMINI_API_KEY` | la clé du générateur de recettes — **sans elle, tout fonctionne sauf l'onglet Cuisiner** |
 | `PORT` | imposé par la plateforme, repli `8080` |
@@ -1098,7 +1110,10 @@ périme plus tôt.
 Toutes les routes sont sous `/api`. **Trois** sont publiques, et elles seules : santé,
 création, adhésion — c'est-à-dire ce qui précède l'accès à un foyer. Toutes les autres
 exigent `X-Household` **et** `X-Household-Key` ; celles qui écrivent exigent en plus
-`X-Member`.
+`X-Member`. Les deux routes qui appellent un modèle, `POST /recipes/suggest` et
+`POST /grocery-returns/receipt`, sont en plus plafonnées par foyer et par adresse IP
+(30 et 10 appels par heure) : au-delà, `429` et
+`{"error": "Trop de demandes en peu de temps. Réessayez dans quelques minutes."}`.
 
 Cette règle était écrite ici avant d'être tenue : les trois routes `/products` ne
 demandaient rien, dont `POST /products`, une écriture dans le catalogue partagé par
