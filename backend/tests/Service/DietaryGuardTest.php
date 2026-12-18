@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Service;
 
+use App\Enum\Allergen;
 use App\Service\Ai\Safety\DietaryGuard;
 use App\Service\TextNormalizer;
 use PHPUnit\Framework\TestCase;
@@ -81,6 +82,18 @@ class DietaryGuardTest extends TestCase
         self::assertNull($this->guard('gluten')->inspect('pain sans gluten', 'ingrédient'));
         self::assertNull($this->guard('arachide')->inspect('sauce sans arachide', 'ingrédient'));
         self::assertNull($this->guard('brocoli')->inspect('gratin sans brocoli', 'titre'));
+    }
+
+    /** A component alias that is not an alias would never be typed, so never excused. */
+    public function testEveryComponentAliasIsAnAliasOfItsFamily(): void
+    {
+        foreach (Allergen::cases() as $allergen) {
+            self::assertSame(
+                [],
+                array_values(array_diff($allergen->componentAliases(), $allergen->aliases())),
+                $allergen->label(),
+            );
+        }
     }
 
     /** Sans frontière de mot, « vin » sortirait sur « vinaigre » et « ble » sur « ensemble ». */

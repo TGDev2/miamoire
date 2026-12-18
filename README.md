@@ -424,6 +424,15 @@ Deux pièges symétriques, tous deux couverts par des contre-exemples testés un
 | « moules marinières » → mollusque | « moule à gâteau » → mollusque |
 | « noix de cajou » → fruits à coque | « noix de coco », « noix de muscade » |
 | « vin blanc » → alcool | « vinaigre de vin » → alcool |
+| « lait **sans** lactose » → lait | « riz **au lieu de** pâtes » → poisson |
+| « jambon **sans** couenne » → porc | « œuf **à la coque** » → mollusque |
+| « brie », « penne » → lait, gluten | « nouilles de riz » → gluten |
+
+« sans X » n'excuse le mot qui précède que si X nomme **toute la famille** :
+« pain sans gluten » est accepté, mais « lait sans lactose » reste du lait, car le
+lactose n'est qu'un composant du lait. Un « sans » suivi d'un simple membre retire
+seulement la mention niée : « brownie sans beurre » ne cite pas de beurre. Le foyer qui
+a lui-même saisi « lactose » accepte en revanche le lait sans lactose.
 
 Le faux négatif met quelqu'un en danger ; le faux positif rend le contrôle
 inutilisable, donc pousse à le désactiver — ce qui revient au premier cas.

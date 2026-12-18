@@ -133,7 +133,7 @@ final class DietaryGuard
             $allergen = Allergen::fromExclusionText($normalized);
 
             $rules[] = null !== $allergen
-                ? $this->allergenRule($label, $allergen)
+                ? $this->allergenRule($allergen, $normalized)
                 : $this->freeTextRule($label, $normalized);
         }
 
@@ -141,10 +141,25 @@ final class DietaryGuard
     }
 
     /**
+     * The exceptions run in this order, and the order matters:
+     *
+     * 1. the known phrases of `Allergen::exceptions()` (« lait de coco ») ;
+     * 2. a negation of the whole family, which takes the word before it along
+     *    (« pain sans gluten ») ;
+     * 3. a negated mention of a single term, which takes nothing else
+     *    (« fromage sans lactose » keeps « fromage »).
+     *
+     * Were 3 to run before 2, « pain sans gluten » would lose « sans gluten »
+     * and keep « pain ».
+     *
+     * @param string $exclusion the household's exclusion, normalised
+     *
      * @return array{exclusion: string, patterns: list<string>, exceptions: list<string>}
      */
-    private function allergenRule(string $label, Allergen $allergen): array
+    private function allergenRule(Allergen $allergen, string $exclusion): array
     {
+        $terms = array_merge($allergen->terms(), $allergen->strictTerms());
+
         $patterns = array_merge(
             array_map(fn (string $term) => $this->tolerantPattern($term), $allergen->terms()),
             array_map(fn (string $term) => $this->strictPattern($term), $allergen->strictTerms()),
@@ -153,11 +168,32 @@ final class DietaryGuard
         return [
             'exclusion' => $allergen->label(),
             'patterns' => $patterns,
-            'exceptions' => $this->exceptionPatterns(
-                $allergen->exceptions(),
-                array_merge($allergen->terms(), $allergen->strictTerms()),
+            'exceptions' => array_merge(
+                array_map(fn (string $phrase) => $this->tolerantPattern($phrase), $allergen->exceptions()),
+                array_map(fn (string $name) => $this->freeFromPattern($name), $this->familyNames($allergen, $exclusion)),
+                array_map(fn (string $term) => $this->negatedMentionPattern($term), $terms),
             ),
         ];
+    }
+
+    /**
+     * The names that designate the whole family: its aliases minus those naming
+     * only a component, plus any alias the household wrote itself — whoever typed
+     * « lactose » accepts a « lait sans lactose ».
+     *
+     * @return list<string>
+     */
+    private function familyNames(Allergen $allergen, string $exclusion): array
+    {
+        $written = array_filter(
+            $allergen->aliases(),
+            static fn (string $alias): bool => 1 === preg_match('/\b'.preg_quote($alias, '/').'\b/', $exclusion),
+        );
+
+        return array_values(array_unique(array_merge(
+            array_diff($allergen->aliases(), $allergen->componentAliases()),
+            $written,
+        )));
     }
 
     /**
@@ -173,29 +209,8 @@ final class DietaryGuard
         return [
             'exclusion' => $label,
             'patterns' => [$this->tolerantPattern($normalized)],
-            'exceptions' => $this->exceptionPatterns([], [$normalized]),
+            'exceptions' => [$this->freeFromPattern($normalized)],
         ];
-    }
-
-    /**
-     * « sans X » n'est jamais X — la règle vaut pour tous les termes, y compris
-     * ceux saisis en texte libre : une recette « sans gluten » ne contient pas de
-     * gluten, et un plat « sans arachide » se laisse manger.
-     *
-     * @param list<string> $phrases
-     * @param list<string> $terms
-     *
-     * @return list<string>
-     */
-    private function exceptionPatterns(array $phrases, array $terms): array
-    {
-        $patterns = array_map(fn (string $phrase) => $this->tolerantPattern($phrase), $phrases);
-
-        foreach ($terms as $term) {
-            $patterns[] = $this->freeFromPattern($term);
-        }
-
-        return $patterns;
     }
 
     /**
@@ -206,10 +221,19 @@ final class DietaryGuard
      * donc le mot qui précède — un seul, délibérément, pour que
      * « pain sans gluten puis de la farine de blé » continue de se faire écarter
      * sur la farine.
+     *
+     * Only a name of the whole family (or a free-text exclusion) earns this: a
+     * « lait sans lactose » is still milk, a « jambon sans couenne » still pork.
      */
-    private function freeFromPattern(string $term): string
+    private function freeFromPattern(string $name): string
     {
-        return '/\b(?:[a-z0-9]+\s+)?sans\s+'.$this->tolerantBody($term).'\b/';
+        return '/\b(?:[a-z0-9]+\s+)?sans\s+'.$this->tolerantBody($name).'\b/';
+    }
+
+    /** « brownie sans beurre » cites no butter: only « sans beurre » goes. */
+    private function negatedMentionPattern(string $term): string
+    {
+        return '/\bsans\s+'.$this->tolerantBody($term).'\b/';
     }
 
     /** Tolère le pluriel : « cacahuete » reconnaît « cacahuetes ». */
