@@ -2,7 +2,8 @@ import { useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 
-import { ApiError, api, generateOperationKey } from '../../src/api/client';
+import { api, generateOperationKey } from '../../src/api/client';
+import { keepsOperationKey } from '../../src/api/operationKeys';
 import type { ExclusionSeverity, Reference, ResetScope } from '../../src/api/types';
 import { ServerAddressField } from '../../src/components/ServerAddressField';
 import {
@@ -96,7 +97,8 @@ export default function ProfileScreen() {
   const [resetting, setResetting] = useState(false);
   const [resetScope, setResetScope] = useState<ResetScope>('all');
   /**
-   * Gardée seulement après une panne réseau, et pour la même portée : le geste
+   * Gardée seulement quand le serveur a peut-être agi (panne réseau, délai
+   * dépassé, passerelle, réponse illisible), et pour la même portée : le geste
    * se rejoue sans se refaire. Pour une autre portée, c'est un autre geste.
    */
   const resetKey = useRef<{ key: string; scope: ResetScope } | null>(null);
@@ -242,9 +244,9 @@ export default function ProfileScreen() {
         ],
       );
     } catch (exception) {
-      // Panne réseau : le serveur a peut-être agi. La même clé rejouera sa
-      // réponse au lieu de refaire le geste.
-      if (!(exception instanceof ApiError) || exception.status !== 0) resetKey.current = null;
+      // Panne réseau, délai dépassé, passerelle ou réponse illisible : le serveur
+      // a peut-être agi. La même clé rejouera sa réponse au lieu de refaire le geste.
+      if (!keepsOperationKey(exception)) resetKey.current = null;
       Alert.alert(
         `${words.The} n'a pas été vidé`,
         exception instanceof Error ? exception.message : 'Action impossible.',

@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 
 import { ApiError, api, generateOperationKey } from '../src/api/client';
+import { keepsOperationKey } from '../src/api/operationKeys';
 import { useFeedback } from '../src/components/Feedback';
 import * as haptics from '../src/haptics';
 import type {
@@ -390,8 +391,9 @@ export default function AddScreen() {
       if (andAnother) resetForNext();
       else router.replace('/(tabs)');
     } catch (exception) {
-      // Une panne de transport n'a rien pu écrire : la même clé sert au prochain essai.
-      if (!(exception instanceof ApiError) || exception.status !== 0) {
+      // Panne de transport, délai dépassé, passerelle ou réponse illisible : le
+      // serveur a peut-être écrit, la même clé sert au prochain essai.
+      if (!keepsOperationKey(exception)) {
         operationKey.current = null;
       }
       setError(exception instanceof Error ? exception.message : 'Ajout impossible.');

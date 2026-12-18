@@ -540,8 +540,9 @@ et laissé. Seuls les lots de l'emplacement visé sont verrouillés : vider le f
 n'attend pas qu'un autre téléphone ait fini de toucher au placard. Une
 confirmation de recette simultanée verrouille ses lots dans un autre ordre ;
 PostgreSQL peut alors interrompre l'une des deux (interblocage, erreur 500). Elle
-n'a rien écrit ; l'application abandonne la clé sur toute erreur qui n'est pas une
-panne réseau, et le geste se refait aussitôt.
+n'a rien écrit ; l'application garde la clé sur une panne réseau, un délai dépassé,
+une réponse illisible ou un 502, 503, 504 (le serveur a peut-être écrit), et
+l'abandonne sur toute réponse tranchée : le geste se refait aussitôt.
 
 ## The grocery return: a basket the server fills, one tap writes
 

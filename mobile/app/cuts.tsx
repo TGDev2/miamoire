@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { ApiError, api, generateOperationKey } from '../src/api/client';
+import { api, generateOperationKey } from '../src/api/client';
+import { keepsOperationKey } from '../src/api/operationKeys';
 import type { CutQueueItem, ProductCutValue, Reference } from '../src/api/types';
 import { CutPicker, confirmCutMerge } from '../src/components/CutPicker';
 import { Card, EmptyState, ErrorBanner, Loader } from '../src/components/ui';
@@ -59,7 +60,7 @@ export default function CutsScreen() {
       haptics.success();
       setQueue((current) => (current ?? []).filter((candidate) => candidate.variant.id !== entry.variant.id));
     } catch (exception) {
-      if (!(exception instanceof ApiError) || 0 !== exception.status) operationKeys.current.delete(mapKey);
+      if (!keepsOperationKey(exception)) operationKeys.current.delete(mapKey);
       if (confirmCutMerge(exception, () => void save(entry, cut, true))) return;
       setErrors((current) => ({
         ...current,

@@ -1,5 +1,5 @@
 import { useFocusEffect, useRouter } from 'expo-router';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
   Pressable,
@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 
 import { api, generateOperationKey } from '../../src/api/client';
+import { createOperationKeys } from '../../src/api/operationKeys';
 import type { Reference, StockItem } from '../../src/api/types';
 import { useFeedback } from '../../src/components/Feedback';
 import { Horizon, matchesHorizon, type HorizonSelection } from '../../src/components/Horizon';
@@ -67,6 +68,12 @@ export default function StockScreen() {
   const router = useRouter();
   const topInset = useTopInset();
   const { commitWithUndo } = useFeedback();
+  /**
+   * One key per lot for the quick removal: a retry after a failure where the
+   * server may have written reuses it, so the server recognises the gesture
+   * instead of removing a second unit.
+   */
+  const keys = useRef(createOperationKeys(generateOperationKey)).current;
 
   /**
    * L'inventaire entier, tel que le serveur le rend. Recherche, emplacement,
@@ -172,17 +179,25 @@ export default function StockScreen() {
     haptics.removed();
     setPending((current) => [...current, item.id]);
 
-    const operationKey = generateOperationKey();
-
     commitWithUndo({
       message: `${item.variant.culinaryLabel} — 1 ${unitTaken(item)} en moins`,
       tone: thermalFor(deadlineOf(item).days, deadlineOf(item).basis),
       commit: async () => {
-        await api.consume(item.id, { mode: 'package' }, operationKey);
-        setPending((current) => current.filter((id) => id !== item.id));
-        await load();
+        try {
+          await api.consume(item.id, { mode: 'package' }, keys.keyFor(item.id));
+          keys.succeeded(item.id);
+          setPending((current) => current.filter((id) => id !== item.id));
+          await load();
+        } catch (failure) {
+          keys.failed(item.id, failure);
+          throw failure;
+        }
       },
-      onUndo: () => setPending((current) => current.filter((id) => id !== item.id)),
+      onUndo: () => {
+        // Nothing was sent: the next removal is a new gesture.
+        keys.cancelled(item.id);
+        setPending((current) => current.filter((id) => id !== item.id));
+      },
       onFailed: (message) => {
         setPending((current) => current.filter((id) => id !== item.id));
         setError(message);

@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError, api, generateOperationKey } from '../src/api/client';
+import { keepsOperationKey } from '../src/api/operationKeys';
 import type { ReviewCandidate, StockItem } from '../src/api/types';
 import { useFeedback } from '../src/components/Feedback';
 import { Badge, Button, Card, EmptyState, ErrorBanner, Loader, Stamp } from '../src/components/ui';
@@ -91,7 +92,7 @@ export default function ReviewScreen() {
       operationKeys.current.delete(`${itemId}:${actionId}`);
       advance();
     } catch (exception) {
-      if (!(exception instanceof ApiError) || exception.status !== 0) {
+      if (!keepsOperationKey(exception)) {
         operationKeys.current.delete(`${itemId}:${actionId}`);
       }
 
