@@ -175,7 +175,7 @@ service en ligne.
 
 Le **code d'accès** fait 20 caractères tirés d'un alphabet sans ambiguïté visuelle
 — ni `O`/`0`, ni `I`/`1`, ni `B`/`8` — soit près de 100 bits d'aléa, formatés
-`K7M2-9QXR-4TVB-8NHD-3JPC` pour être dictés au téléphone. Il est stocké **haché en
+`K7M2-9QXR-4TVC-8NHD-3JPC` pour être dictés au téléphone. Il est stocké **haché en
 SHA-256** : une fuite de la base n'ouvrirait aucun foyer, et le serveur lui-même est
 incapable de le réafficher. Il n'apparaît en clair qu'à la création et à la
 régénération ; c'est l'application qui le conserve, pour permettre de le repartager.
@@ -558,7 +558,6 @@ is written (`GroceryReturnDecider`):
 | `unknown_food` | no name at all (an unknown barcode) | the name field |
 | `unit_mismatch` | the household counts this food in another unit family | the units of that family |
 | `fridge_or_freezer` | a protein headed to the fridge with no habit and no instruction: the freezer stops the clock | two chips |
-| `short_date` | a packaged food kept in the fridge whose estimate is ten days or less: the printed date decides the FEFO order | the estimate, and a button for the printed date |
 
 Everything else is "rangé d'avance": one row per line, expandable. Fresh
 produce is never asked for a printed date (it has none), the pantry has
@@ -611,8 +610,7 @@ image is sent and discarded; nothing is written.
 carries its `receipt` label teaches the alias for that shop; the `ignored`
 list teaches the labels to skip. The model's own guess is never learnt. From
 the second trip on, a label the household has confirmed once resolves alone,
-and the line asks only what a habit cannot answer (a chilled package with a
-short estimate still asks for its printed date).
+and the line asks only what a habit cannot answer.
 
 **The same receipt twice.** Every read leaves a `ReceiptCapture` — the
 shop, the date, the total, the line count, folded into a fingerprint; never

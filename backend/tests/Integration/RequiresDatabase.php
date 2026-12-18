@@ -39,13 +39,20 @@ trait RequiresDatabase
      */
     protected function skipUnlessDatabaseIsReachable(EntityManagerInterface $entityManager): void
     {
+        $failure = DatabaseAvailability::failure();
+        if (null !== $failure) {
+            self::markTestSkipped($failure);
+        }
+
         try {
             $entityManager->getConnection()->executeQuery('SELECT 1');
         } catch (\Throwable $exception) {
-            self::markTestSkipped(sprintf(
+            $failure = sprintf(
                 'Base de test injoignable (%s). Créez-la avec doctrine:database:create --env=test.',
                 $exception->getMessage(),
-            ));
+            );
+            DatabaseAvailability::remember($failure);
+            self::markTestSkipped($failure);
         }
     }
 

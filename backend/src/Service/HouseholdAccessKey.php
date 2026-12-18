@@ -32,7 +32,7 @@ class HouseholdAccessKey
 
     private const GROUP_SIZE = 4;
 
-    /** Un code lisible, prêt à être affiché : « K7M2-9QXR-4TVB-8NHD-3JPC ». */
+    /** Un code lisible, prêt à être affiché : « K7M2-9QXR-4TVC-8NHD-3JPC ». */
     public function generate(): string
     {
         $alphabet = self::ALPHABET;
@@ -63,7 +63,7 @@ class HouseholdAccessKey
 
     /**
      * Tolère ce qu'un humain produit en recopiant : minuscules, espaces, tirets
-     * placés ailleurs. « k7m2 9qxr-4tvb8nhd3jpc » vaut « K7M2-9QXR-4TVB-8NHD-3JPC ».
+     * placés ailleurs. « k7m2 9qxr-4tvc8nhd3jpc » vaut « K7M2-9QXR-4TVC-8NHD-3JPC ».
      */
     public function normalize(string $code): string
     {
