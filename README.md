@@ -462,6 +462,14 @@ Les recettes écartées sont **annoncées** à l'utilisateur, avec le terme trou
 l'endroit où il l'a été : une proposition qui disparaît sans explication ressemble à
 une panne, alors que c'est le contrôle qui a fonctionné.
 
+Chaque exclusion a une sévérité : **Allergie stricte**, **Régime** ou **Préférence**.
+Seule l'Allergie stricte fait en plus refuser un produit dont la composition est
+inconnue. Un ajout (pastille ou saisie libre) d'un libellé déjà présent, posé par
+exemple sur un autre téléphone, garde donc la sévérité la plus stricte des deux, et
+l'écran le dit : un ajout en Préférence ne retire jamais en silence une allergie.
+Changer la sévérité d'une exclusion affichée, en revanche, la remplace, y compris à
+la baisse : c'est un choix explicite.
+
 ## Une confirmation de recette ne peut pas déduire deux fois
 
 Le mobile confirmait une recette avec son seul nom. Une réponse réseau perdue, suivie
