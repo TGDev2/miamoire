@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 // One test per guarantee of the T02 contract; each test name restates its guarantee.
 
@@ -59,7 +61,43 @@ async function expectChange(current, change, expected) {
   assert.deepEqual(next, expected, `${describe(current, change)} doit rendre ${expected.map((e) => `${e.label}/${e.severity}`).join(', ')}`);
 }
 
+/**
+ * Type errors of a typed caller of `applyExclusionChange(current, change)`, compiled in
+ * memory against exclusions.ts: the guarantee is about the TypeScript module, which
+ * profile.tsx calls with types checked.
+ */
+function typedCallErrors(changeLiteral) {
+  const ts = createRequire(import.meta.url)('typescript');
+  const file = fileURLToPath(new URL('./__typed_call__.ts', import.meta.url));
+  const code = [
+    "import { applyExclusionChange } from './exclusions';",
+    "import type { DietaryExclusion } from '../api/types';",
+    'const current: DietaryExclusion[] = [];',
+    `export const next: DietaryExclusion[] = applyExclusionChange(current, ${changeLiteral});`,
+  ].join('\n');
+  const options = {
+    strict: true,
+    noEmit: true,
+    skipLibCheck: true,
+    types: [],
+    target: ts.ScriptTarget.ES2022,
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+  };
+  const host = ts.createCompilerHost(options);
+  const same = (name) => name.split('\\').join('/').toLowerCase() === file.split('\\').join('/').toLowerCase();
+  const { getSourceFile, fileExists } = host;
+  host.getSourceFile = (name, language, ...rest) =>
+    same(name) ? ts.createSourceFile(name, code, language) : getSourceFile(name, language, ...rest);
+  host.fileExists = (name) => same(name) || fileExists(name);
+  const program = ts.createProgram([file], options, host);
+  return ts.getPreEmitDiagnostics(program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, ' '));
+}
+
 test('add ajoute en fin de liste une exclusion dont le libellé est absent', async () => {
+  const errors = typedCallErrors("{ kind: 'add', label: 'Porc', severity: 'diet' }");
+  assert.deepEqual(errors, [], `exclusions.ts n'accepte pas le geste { kind: 'add', label, severity } : ${errors.join(' ; ')}`);
+
   await expectChange([exclusion('Lait', 'allergy')], add('Porc', 'diet'), [exclusion('Lait', 'allergy'), exclusion('Porc', 'diet')]);
 });
 
@@ -93,13 +131,14 @@ test('add compare et enregistre le libellé sans espaces de bord, ignore un libe
   }
 });
 
-test('le geste explicite put remplace toujours la sévérité, y compris à la baisse', async () => {
+test('le geste explicite put remplace toujours la sévérité, y compris à la baisse, là où add la garde', async () => {
   // The frozen tests of exclusions.test.mjs cover the rest of this guarantee, unchanged.
   await expectChange(
     [exclusion('Arachide', 'allergy')],
     { kind: 'put', label: 'Arachide', severity: 'preference' },
     [exclusion('Arachide', 'preference')],
   );
+  await expectChange([exclusion('Arachide', 'allergy')], add('Arachide', 'preference'), [exclusion('Arachide', 'allergy')]);
 });
 
 test('exclusionAddNotice rend null hors ajout sur un libellé présent, et dit la sévérité gardée ou durcie', async () => {
