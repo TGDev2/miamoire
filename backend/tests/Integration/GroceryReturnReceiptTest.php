@@ -330,6 +330,7 @@ class GroceryReturnReceiptTest extends WebTestCase
         if (null !== $generator) {
             $factory = $this->createMock(RecipeGeneratorFactory::class);
             $factory->method('create')->willReturn($generator);
+            $factory->method('forTask')->willReturn($generator);
             static::getContainer()->set(RecipeGeneratorFactory::class, $factory);
         }
     }

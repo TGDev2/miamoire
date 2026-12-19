@@ -19,16 +19,34 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  * valeur se comporte comme avant ; plusieurs deviennent autant de tentatives,
  * assemblées par `RecipeGeneratorFactory` et parcourues par
  * `FallbackRecipeGenerator`. Chaque instance, elle, n'interroge qu'un modèle.
+ *
+ * Chaque tâche (`GenerationTask`) peut avoir sa propre liste
+ * (`GEMINI_RECIPE_MODEL`, `GEMINI_RECEIPT_MODEL`) et son niveau de réflexion
+ * (`GEMINI_RECIPE_THINKING`, `GEMINI_RECEIPT_THINKING`). Une liste de tâche vide
+ * retombe sur `GEMINI_MODEL` ; un niveau vide n'envoie rien, le modèle garde
+ * alors son réglage par défaut.
  */
 class GeminiRecipeGenerator implements RecipeGeneratorInterface
 {
     private const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+
+    /** `generation_config.thinking_level` de l'Interactions API, en minuscules. */
+    private const THINKING_LEVELS = ['minimal', 'low', 'medium', 'high', 'xhigh'];
+
+    /** Le niveau envoyé par generate() ; null : aucun, le modèle garde son défaut. */
+    private ?string $thinkingLevel = null;
+
+    private bool $thinkingLevelRefused = false;
 
     public function __construct(
         private readonly HttpClientInterface $httpClient,
         private readonly LoggerInterface $logger,
         private readonly string $apiKey,
         private readonly string $model,
+        private readonly string $recipeModel = '',
+        private readonly string $receiptModel = '',
+        private readonly string $recipeThinking = '',
+        private readonly string $receiptThinking = '',
     ) {
     }
 
@@ -48,30 +66,95 @@ class GeminiRecipeGenerator implements RecipeGeneratorInterface
     }
 
     /**
-     * Les modèles déclarés, dans l'ordre : le premier est le principal.
+     * Les modèles déclarés pour la tâche, dans l'ordre : le premier est le
+     * principal. Une liste de tâche vide retombe sur GEMINI_MODEL.
      *
      * @return non-empty-list<string>
      */
-    public function models(): array
+    public function models(GenerationTask $task = GenerationTask::Recipes): array
     {
-        $models = array_values(array_filter(
-            array_map(trim(...), explode(',', $this->model)),
-            static fn (string $model): bool => '' !== $model,
-        ));
+        $taskModels = self::parseModels(match ($task) {
+            GenerationTask::Recipes => $this->recipeModel,
+            GenerationTask::Receipts => $this->receiptModel,
+        });
+
+        if ([] !== $taskModels) {
+            return $taskModels;
+        }
+
+        $models = self::parseModels($this->model);
 
         // Une valeur vide reste envoyée telle quelle : Gemini répond alors un 400
         // qui nomme le problème, ce qu'une liste vide ne saurait pas faire.
         return [] !== $models ? $models : [trim($this->model)];
     }
 
-    /** La même configuration, restreinte à un seul modèle. */
+    /**
+     * Le niveau de réflexion déclaré pour la tâche, normalisé ; null quand il
+     * est vide ou inconnu (une valeur inconnue est signalée, jamais envoyée).
+     */
+    public function thinkingLevel(GenerationTask $task): ?string
+    {
+        [$variable, $value] = match ($task) {
+            GenerationTask::Recipes => ['GEMINI_RECIPE_THINKING', $this->recipeThinking],
+            GenerationTask::Receipts => ['GEMINI_RECEIPT_THINKING', $this->receiptThinking],
+        };
+
+        $level = strtolower(trim($value));
+
+        if ('' === $level) {
+            return null;
+        }
+
+        if (!\in_array($level, self::THINKING_LEVELS, true)) {
+            $this->logger->warning('Niveau de réflexion Gemini inconnu, ignoré', [
+                'variable' => $variable,
+                'value' => $value,
+            ]);
+
+            return null;
+        }
+
+        return $level;
+    }
+
+    /** La même configuration, qui enverra ce niveau de réflexion (null : aucun). */
+    public function withThinkingLevel(?string $level): self
+    {
+        $clone = clone $this;
+        $clone->thinkingLevel = $level;
+        $clone->thinkingLevelRefused = false;
+
+        return $clone;
+    }
+
+    /** Vrai si le dernier generate() a dû rejouer sa requête sans niveau de réflexion. */
+    public function thinkingLevelRefused(): bool
+    {
+        return $this->thinkingLevelRefused;
+    }
+
+    /** La même configuration, restreinte à un seul modèle, quelle que soit la tâche. */
     public function withModel(string $model): self
     {
-        return new self($this->httpClient, $this->logger, $this->apiKey, $model);
+        $narrowed = new self(
+            $this->httpClient,
+            $this->logger,
+            $this->apiKey,
+            $model,
+            '',
+            '',
+            $this->recipeThinking,
+            $this->receiptThinking,
+        );
+        $narrowed->thinkingLevel = $this->thinkingLevel;
+
+        return $narrowed;
     }
 
     public function generate(string $systemPrompt, string $userPayload, array $schema, array $images = []): string
     {
+        $this->thinkingLevelRefused = false;
         $model = $this->models()[0];
 
         // A bare string stays a bare string; photos turn the input into parts,
@@ -91,39 +174,37 @@ class GeminiRecipeGenerator implements RecipeGeneratorInterface
                 ),
             ];
 
-        try {
-            $response = $this->httpClient->request('POST', self::ENDPOINT, [
-                'headers' => [
-                    'x-goog-api-key' => $this->apiKey,
-                    'Content-Type' => 'application/json',
-                ],
-                'json' => [
-                    'model' => $model,
-                    'system_instruction' => $systemPrompt,
-                    'input' => $input,
-                    'response_format' => [
-                        'type' => 'text',
-                        'mime_type' => 'application/json',
-                        'schema' => $schema,
-                    ],
-                ],
-                'timeout' => 90,
-            ]);
+        $body = [
+            'model' => $model,
+            'system_instruction' => $systemPrompt,
+            'input' => $input,
+            'response_format' => [
+                'type' => 'text',
+                'mime_type' => 'application/json',
+                'schema' => $schema,
+            ],
+        ];
 
-            $status = $response->getStatusCode();
-            /** @var array<string, mixed> $payload */
-            $payload = $response->toArray(false);
-        } catch (ExceptionInterface $exception) {
-            $this->logger->error('Appel Gemini impossible', [
+        // Certains modèles n'ont pas de réflexion réglable : sans niveau choisi,
+        // le paramètre n'est pas envoyé du tout.
+        if (null !== $this->thinkingLevel) {
+            $body['generation_config'] = ['thinking_level' => $this->thinkingLevel];
+        }
+
+        [$status, $payload] = $this->send($body);
+
+        // Un niveau que ce modèle ne prend pas en charge « provoque une erreur » :
+        // on rejoue une fois la même requête sans lui plutôt que de perdre un
+        // modèle qui sait répondre.
+        if (400 === $status && null !== $this->thinkingLevel) {
+            $this->logger->warning('Niveau de réflexion refusé par Gemini', [
                 'model' => $model,
-                'error' => $exception->getMessage(),
+                'thinking_level' => $this->thinkingLevel,
             ]);
+            $this->thinkingLevelRefused = true;
 
-            // Injoignable n'est pas refusé : un autre modèle, ou un autre
-            // fournisseur, peut très bien répondre.
-            throw new RecipeGeneratorUnavailableException(
-                'Le service de recettes est injoignable. Vérifiez votre connexion et réessayez.',
-            );
+            unset($body['generation_config']);
+            [$status, $payload] = $this->send($body);
         }
 
         if ($status >= 400) {
@@ -170,6 +251,57 @@ class GeminiRecipeGenerator implements RecipeGeneratorInterface
         }
 
         return $text;
+    }
+
+    /**
+     * Un appel à l'Interactions API.
+     *
+     * @param array<string, mixed> $body
+     *
+     * @return array{int, array<string, mixed>} le statut et la charge utile
+     */
+    private function send(array $body): array
+    {
+        try {
+            $response = $this->httpClient->request('POST', self::ENDPOINT, [
+                'headers' => [
+                    'x-goog-api-key' => $this->apiKey,
+                    'Content-Type' => 'application/json',
+                ],
+                'json' => $body,
+                'timeout' => 90,
+            ]);
+
+            $status = $response->getStatusCode();
+            /** @var array<string, mixed> $payload */
+            $payload = $response->toArray(false);
+        } catch (ExceptionInterface $exception) {
+            $this->logger->error('Appel Gemini impossible', [
+                'model' => $body['model'] ?? null,
+                'error' => $exception->getMessage(),
+            ]);
+
+            // Injoignable n'est pas refusé : un autre modèle, ou un autre
+            // fournisseur, peut très bien répondre.
+            throw new RecipeGeneratorUnavailableException(
+                'Le service de recettes est injoignable. Vérifiez votre connexion et réessayez.',
+            );
+        }
+
+        return [$status, $payload];
+    }
+
+    /**
+     * Une liste séparée par des virgules, blancs et éléments vides retirés.
+     *
+     * @return list<string>
+     */
+    private static function parseModels(string $value): array
+    {
+        return array_values(array_filter(
+            array_map(trim(...), explode(',', $value)),
+            static fn (string $model): bool => '' !== $model,
+        ));
     }
 
     /**

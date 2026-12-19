@@ -56,6 +56,10 @@ services:
     App\Service\Ai\Generator\GeminiRecipeGenerator:
         arguments:
             $apiKey: '%env(GEMINI_API_KEY)%'
+            $recipeModel: '%env(GEMINI_RECIPE_MODEL)%'
+            $receiptModel: '%env(GEMINI_RECEIPT_MODEL)%'
+            $recipeThinking: '%env(GEMINI_RECIPE_THINKING)%'
+            $receiptThinking: '%env(GEMINI_RECEIPT_THINKING)%'
 
     # `defined:` ne lève jamais d'exception : une absence se lit comme `false`,
     # jamais comme un conteneur qui refuse de se construire.

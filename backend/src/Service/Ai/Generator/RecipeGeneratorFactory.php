@@ -8,13 +8,17 @@ use App\Exception\StockException;
 use Psr\Log\LoggerInterface;
 
 /**
- * Assemble la suite de tentatives déclarée par RECIPE_PROVIDER et GEMINI_MODEL.
+ * Assemble, pour chaque tâche (`GenerationTask`), la suite de tentatives déclarée
+ * par les variables d'environnement.
  *
- * Les deux variables sont des listes ordonnées, séparées par des virgules ; une
- * valeur unique se comporte exactement comme avant. `RECIPE_PROVIDER` enchaîne
- * les fournisseurs, `GEMINI_MODEL` les modèles d'un même fournisseur — et comme
- * le palier gratuit de Gemini compte ses quotas par modèle, un second modèle
- * suffit à donner un secours qui ne coûte rien.
+ * Toutes sont des listes ordonnées, séparées par des virgules ; une valeur
+ * unique se comporte exactement comme avant. `RECIPE_PROVIDER` enchaîne les
+ * fournisseurs des recettes, `RECEIPT_PROVIDER` ceux des tickets (vide : les
+ * mêmes que les recettes). Chez Gemini, `GEMINI_RECIPE_MODEL` et
+ * `GEMINI_RECEIPT_MODEL` enchaînent les modèles de chaque tâche, et retombent sur
+ * `GEMINI_MODEL` quand ils sont vides — et comme le palier gratuit de Gemini
+ * compte ses quotas par modèle, un second modèle suffit à donner un secours qui
+ * ne coûte rien.
  *
  * Un fournisseur sans clé est retiré de la liste plutôt que de la faire échouer :
  * nommer Claude en dernier recours ne doit rien casser tant que sa clé est absente.
@@ -29,6 +33,7 @@ class RecipeGeneratorFactory
         private readonly ClaudeRecipeGenerator $claude,
         private readonly LoggerInterface $logger,
         private readonly string $provider,
+        private readonly string $receiptProvider = '',
     ) {
     }
 
@@ -41,15 +46,25 @@ class RecipeGeneratorFactory
         return (new self($this->gemini, $this->claude, $this->logger, $provider))->create();
     }
 
+    /** La chaîne des recettes (compatibilité). */
     public function create(): RecipeGeneratorInterface
     {
+        return $this->forTask(GenerationTask::Recipes);
+    }
+
+    /** La chaîne configurée de la tâche : ses tentatives dont la clé est présente. */
+    public function forTask(GenerationTask $task): RecipeGeneratorInterface
+    {
+        $all = $this->attempts($task);
         $attempts = array_values(array_filter(
-            $this->attempts(),
+            $all,
             static fn (RecipeGeneratorInterface $generator): bool => $generator->isConfigured(),
         ));
 
         if ([] === $attempts) {
-            $generator = $this->selected();
+            // La première tentative de cette tâche, et non selected(), qui ne
+            // lit que RECIPE_PROVIDER : les tickets peuvent aller ailleurs.
+            $generator = $all[0];
 
             // Le message nomme la variable sans présumer d'où elle vient : en
             // développement c'est backend/.env.local, en production une variable
@@ -76,20 +91,24 @@ class RecipeGeneratorFactory
      */
     public function selected(): RecipeGeneratorInterface
     {
-        return $this->expand($this->providers()[0])[0];
+        return $this->expand($this->providers($this->provider)[0], GenerationTask::Recipes)[0];
     }
 
     /**
-     * Toutes les tentatives, dans l'ordre, clé présente ou non.
+     * Toutes les tentatives de la tâche, dans l'ordre, clé présente ou non.
      *
      * @return non-empty-list<RecipeGeneratorInterface>
      */
-    private function attempts(): array
+    public function attempts(GenerationTask $task): array
     {
+        $declared = GenerationTask::Receipts === $task && '' !== trim($this->receiptProvider)
+            ? $this->receiptProvider
+            : $this->provider;
+
         $attempts = [];
 
-        foreach ($this->providers() as $provider) {
-            foreach ($this->expand($provider) as $generator) {
+        foreach ($this->providers($declared) as $provider) {
+            foreach ($this->expand($provider, $task) as $generator) {
                 $attempts[] = $generator;
             }
         }
@@ -98,15 +117,21 @@ class RecipeGeneratorFactory
     }
 
     /**
-     * Les tentatives que porte un fournisseur : une par modèle chez Gemini.
+     * Les tentatives que porte un fournisseur : une par modèle de la tâche chez
+     * Gemini, chacune avec le niveau de réflexion de la tâche.
      *
      * @return non-empty-list<RecipeGeneratorInterface>
      */
-    private function expand(string $provider): array
+    private function expand(string $provider, GenerationTask $task): array
     {
         return match ($provider) {
             self::PROVIDER_CLAUDE => [$this->claude],
-            self::PROVIDER_GEMINI => array_map($this->gemini->withModel(...), $this->gemini->models()),
+            self::PROVIDER_GEMINI => array_map(
+                fn (string $model): GeminiRecipeGenerator => $this->gemini
+                    ->withModel($model)
+                    ->withThinkingLevel($this->gemini->thinkingLevel($task)),
+                $this->gemini->models($task),
+            ),
             default => throw new StockException(sprintf(
                 'Fournisseur de recettes « %s » inconnu. Valeurs acceptées : %s, %s.',
                 $provider,
@@ -121,12 +146,12 @@ class RecipeGeneratorFactory
      *
      * @return non-empty-list<string>
      */
-    private function providers(): array
+    private function providers(string $declared): array
     {
         $providers = array_values(array_unique(array_filter(
             array_map(
                 static fn (string $provider): string => strtolower(trim($provider)),
-                explode(',', $this->provider),
+                explode(',', $declared),
             ),
             static fn (string $provider): bool => '' !== $provider,
         )));
