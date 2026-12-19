@@ -27,7 +27,7 @@ export const UNSTRUCTURED_NOTICE =
 
 /** Le moyen d'obtenir la structure, sans appel au modèle : le bouton de la fiche, puis l'import. */
 const HOW_TO_STRUCTURE =
-  "Pour l'obtenir : Modifier avec un assistant (sur la fiche, « Modifier avec un autre assistant »), puis réimportez la recette.";
+  "Pour que la frise le sache : Modifier avec un assistant (sur la fiche, « Modifier avec un autre assistant »), puis réimportez la recette.";
 
 const MINUTE_MS = 60_000;
 
