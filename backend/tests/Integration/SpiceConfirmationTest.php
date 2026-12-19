@@ -112,7 +112,7 @@ class SpiceConfirmationTest extends DatabaseTestCase
         );
 
         self::assertEqualsWithDelta(300.0, $this->remainingInDatabase($this->tomatoLot), 0.001);
-        self::assertEqualsWithDelta(37.5, $this->remainingInDatabase($this->cuminPot), 0.001);
+        self::assertEqualsWithDelta(37.5, $this->remainingInDatabase($this->cuminPot), 0.001, 'Les épices du document sont déduites malgré le paprika absent.');
 
         $line = $this->lineFor($result, $paprika);
         self::assertEqualsWithDelta(0.0, (float) $line['applied'], 0.001);

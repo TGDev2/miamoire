@@ -259,8 +259,8 @@ class SpiceConsumptionTest extends TestCase
     {
         $source = self::sourceOf(RecipeConfirmationService::class);
 
-        self::assertStringContainsString('SpiceConsumptionPlanner', $source, 'La confirmation doit passer par SpiceConsumptionPlanner.');
-        self::assertStringContainsString('responseLine', $source, 'describe() doit construire les lignes d\'épice par responseLine().');
+        self::assertTrue(str_contains($source, 'SpiceConsumptionPlanner'), 'La confirmation doit passer par SpiceConsumptionPlanner.');
+        self::assertTrue(str_contains($source, 'responseLine'), 'describe() doit construire les lignes d\'épice par responseLine().');
     }
 
     // --- Plan de préparation ----------------------------------------------------
