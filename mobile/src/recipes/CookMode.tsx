@@ -22,14 +22,19 @@
  */
 
 import { useKeepAwake } from 'expo-keep-awake';
-import React, { useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import type { Recipe } from '../api/types';
 import { Icon } from '../components/ui';
+import { toggleStep } from '../cooking/cookingProgress';
+import { saveSession, type CookingSession } from '../cooking/cookingSessions';
 import * as haptics from '../haptics';
 import { colors, font, radius, spacing, text, thermal } from '../theme';
+import { TimerTray } from '../timers/TimerTrayView';
+import { useTimers } from '../timers/TimerProvider';
+import { timerButtonFor } from '../timers/timerTray';
 import { readSteps } from './recipeSteps';
 
 /**
@@ -70,69 +75,70 @@ function StepText({ value }: { value: string }) {
   );
 }
 
-export function CookMode({
-  recipe,
-  visible,
-  done,
-  onToggleStep,
-  onClose,
-}: {
-  recipe: Recipe;
-  visible: boolean;
-  /** Les étapes déjà faites. Portées par la fiche, elles survivent à une fermeture. */
-  done: boolean[];
-  onToggleStep: (position: number) => void;
-  onClose: () => void;
-}) {
-  const [showIngredients, setShowIngredients] = useState(false);
-
-  return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <CookSurface
-        recipe={recipe}
-        done={done}
-        onToggleStep={onToggleStep}
-        onClose={onClose}
-        showIngredients={showIngredients}
-        onToggleIngredients={() => setShowIngredients((current) => !current)}
-      />
-    </Modal>
-  );
-}
-
 /**
- * Le contenu, séparé du `Modal` pour une seule raison : `useKeepAwake` doit être
- * monté avec l'écran et démonté avec lui. Placé sur le composant qui rend le
- * `Modal`, le verrou resterait posé après la fermeture — et le téléphone ne se
- * verrouillerait plus jamais de la session.
+ * Le mode cuisine est une route (`/cooking/[sessionId]`), pas une fenêtre posée sur la
+ * fiche : une notification de minuteur peut y ramener à froid, à la bonne étape, et
+ * les étapes cochées vivent dans la session enregistrée, pas dans l'état d'un écran.
+ *
+ * `initialStep` (`?step=` d'une notification) fait défiler jusqu'à l'étape.
  */
-function CookSurface({
-  recipe,
-  done,
-  onToggleStep,
-  onClose,
-  showIngredients,
-  onToggleIngredients,
-}: {
-  recipe: Recipe;
-  done: boolean[];
-  onToggleStep: (position: number) => void;
-  onClose: () => void;
-  showIngredients: boolean;
-  onToggleIngredients: () => void;
-}) {
+export function CookMode({ session: initial, initialStep }: { session: CookingSession; initialStep?: number }) {
   useKeepAwake();
 
+  const router = useRouter();
   const insets = useSafeAreaInsets();
-  const completed = done.filter(Boolean).length;
+  const { timers, start } = useTimers();
+
+  const [session, setSession] = useState(initial);
+  const [showIngredients, setShowIngredients] = useState(false);
+  const [saveError, setSaveError] = useState(false);
+
+  const latest = useRef(initial);
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
+  const scroller = useRef<ScrollView>(null);
+  const tops = useRef<Record<number, number>>({});
+  const scrolledTo = useRef<number | null>(null);
+
+  const recipe = session.recipe;
   const steps = useMemo(() => readSteps(recipe).steps, [recipe]);
   const total = steps.length;
+  const completed = steps.filter((_, position) => session.stepsDone.includes(position)).length;
+
+  const scrollToStep = (position: number) => {
+    const top = tops.current[position];
+    if (top === undefined || scrolledTo.current === position) return;
+    scrolledTo.current = position;
+    scroller.current?.scrollTo({ y: Math.max(0, top - spacing.sm), animated: false });
+  };
+
+  // Une notification touchée pendant que le mode cuisine est ouvert change `step` : on y va aussi.
+  useEffect(() => {
+    scrolledTo.current = null;
+    if (initialStep !== undefined) scrollToStep(initialStep);
+  }, [initialStep]);
+
+  const toggle = (position: number) => {
+    haptics.tap();
+    const next = toggleStep(latest.current, position);
+    latest.current = next;
+    setSession(next);
+    // Les enregistrements se suivent dans l'ordre des appuis : le dernier écrit est le dernier appui.
+    saving.current = saving.current
+      .then(() => saveSession(next))
+      .then(() => setSaveError(false))
+      .catch(() => setSaveError(true));
+  };
+
+  const close = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace('/');
+  };
 
   return (
     <View style={[styles.surface, { paddingTop: insets.top }]}>
       <View style={styles.head}>
         <Pressable
-          onPress={onClose}
+          onPress={close}
           hitSlop={10}
           accessibilityRole="button"
           accessibilityLabel="Quitter le mode cuisine"
@@ -148,10 +154,7 @@ function CookSurface({
           </Text>
         </View>
 
-        <Text
-          style={styles.progress}
-          accessibilityLabel={`${completed} étapes faites sur ${total}`}
-        >
+        <Text style={styles.progress} accessibilityLabel={`${completed} étapes faites sur ${total}`}>
           {completed}/{total}
         </Text>
       </View>
@@ -159,47 +162,97 @@ function CookSurface({
       {/* Un segment par étape : la progression est un compte d'étapes réelles,
           pas un pourcentage lissé. */}
       <View style={styles.track} importantForAccessibility="no-hide-descendants">
-        {steps.map((step, position) => (
+        {steps.map((_, position) => (
           <View
             key={`track-${position}`}
-            style={[styles.segment, done[position] ? styles.segmentDone : null]}
+            style={[styles.segment, session.stepsDone.includes(position) ? styles.segmentDone : null]}
           />
         ))}
       </View>
 
-      <ScrollView contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 96 }]}>
+      {/* Tous les minuteurs en cours, en haut : le téléphone est posé, on les lit à bout de bras. */}
+      <ScrollView style={styles.trayScroll} contentContainerStyle={styles.trayContent}>
+        <TimerTray alwaysShowNotice />
+      </ScrollView>
+
+      {saveError ? (
+        <Text style={styles.saveError}>Les étapes cochées n'ont pas pu être enregistrées sur le téléphone.</Text>
+      ) : null}
+
+      <ScrollView
+        ref={scroller}
+        contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 96 }]}
+        keyboardShouldPersistTaps="handled"
+      >
         {steps.map((step, position) => {
-          const checked = Boolean(done[position]);
+          const checked = session.stepsDone.includes(position);
+          const button = timerButtonFor(step);
+          const running = timers.some(
+            (timer) => timer.sessionId === session.id && timer.stepIndex === position && timer.state !== 'done',
+          );
 
           return (
-            <Pressable
+            <View
               key={`step-${position}`}
-              onPress={() => {
-                haptics.tap();
-                onToggleStep(position);
+              style={styles.step}
+              onLayout={(event) => {
+                tops.current[position] = event.nativeEvent.layout.y;
+                if (position === initialStep) scrollToStep(position);
               }}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked }}
-              accessibilityLabel={`Étape ${position + 1}. ${step.text}`}
-              accessibilityHint={checked ? 'Marquer comme à faire' : 'Marquer comme faite'}
-              style={({ pressed }) => [
-                styles.step,
-                checked && styles.stepDone,
-                pressed && styles.stepPressed,
-              ]}
             >
-              <View style={[styles.marker, checked && styles.markerDone]}>
-                {checked ? (
-                  <Icon name="check" size={16} color={colors.onInk} />
-                ) : (
-                  <Text style={styles.markerNumber}>{position + 1}</Text>
-                )}
-              </View>
+              <Pressable
+                onPress={() => toggle(position)}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked }}
+                accessibilityLabel={`Étape ${position + 1}. ${step.text}`}
+                accessibilityHint={checked ? 'Marquer comme à faire' : 'Marquer comme faite'}
+                style={({ pressed }) => [styles.stepRow, checked && styles.stepDone, pressed && styles.stepPressed]}
+              >
+                <View style={[styles.marker, checked && styles.markerDone]}>
+                  {checked ? (
+                    <Icon name="check" size={16} color={colors.onInk} />
+                  ) : (
+                    <Text style={styles.markerNumber}>{position + 1}</Text>
+                  )}
+                </View>
 
-              <View style={styles.stepBody}>
-                <StepText value={step.text} />
-              </View>
-            </Pressable>
+                <View style={styles.stepBody}>
+                  <StepText value={step.text} />
+                </View>
+              </Pressable>
+
+              {button ? (
+                <Pressable
+                  onPress={() => {
+                    haptics.tap();
+                    void start({
+                      sessionId: session.id,
+                      stepIndex: position,
+                      stepText: step.text,
+                      recipeName: recipe.recipeName,
+                      durationMs: button.durationMs,
+                    });
+                  }}
+                  disabled={running}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    running
+                      ? `Minuteur de l'étape ${position + 1} déjà lancé`
+                      : `Lancer un minuteur de ${button.label} pour l'étape ${position + 1}`
+                  }
+                  accessibilityState={{ disabled: running }}
+                  style={({ pressed }) => [
+                    styles.timerButton,
+                    running && styles.timerButtonRunning,
+                    pressed && styles.stepPressed,
+                  ]}
+                >
+                  <Icon name="timer-outline" size={22} color={colors.ink} />
+                  <Text style={styles.timerButtonLabel}>{running ? 'Minuteur lancé' : button.label}</Text>
+                  {button.rangeNote && !running ? <Text style={styles.timerButtonNote}>{button.rangeNote}</Text> : null}
+                </Pressable>
+              ) : null}
+            </View>
           );
         })}
       </ScrollView>
@@ -236,17 +289,13 @@ function CookSurface({
 
       <View style={[styles.foot, { paddingBottom: insets.bottom + spacing.md }]}>
         <Pressable
-          onPress={onToggleIngredients}
+          onPress={() => setShowIngredients((current) => !current)}
           accessibilityRole="button"
           accessibilityLabel={showIngredients ? 'Masquer les ingrédients' : 'Voir les ingrédients'}
           accessibilityState={{ expanded: showIngredients }}
           style={({ pressed }) => [styles.footButton, pressed && styles.footButtonPressed]}
         >
-          <Icon
-            name={showIngredients ? 'chevron-down' : 'format-list-bulleted'}
-            size={20}
-            color={colors.ink}
-          />
+          <Icon name={showIngredients ? 'chevron-down' : 'format-list-bulleted'} size={20} color={colors.ink} />
           <Text style={[text.button, styles.footLabel]}>
             {showIngredients ? 'Masquer les ingrédients' : 'Ingrédients'}
           </Text>
@@ -280,15 +329,30 @@ const styles = StyleSheet.create({
 
   list: { paddingHorizontal: spacing.lg },
   step: {
-    flexDirection: 'row',
-    gap: spacing.md,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.lg,
-    padding: spacing.lg,
     marginBottom: spacing.sm,
+    overflow: 'hidden',
   },
+  stepRow: { flexDirection: 'row', gap: spacing.md, padding: spacing.lg },
+  trayScroll: { flexGrow: 0, maxHeight: '38%' },
+  trayContent: { paddingHorizontal: spacing.lg },
+  saveError: { ...text.small, color: thermal.critical.line, paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
+  /** Un appui lance : la cible fait toute la largeur de la carte, pour des mains occupées. */
+  timerButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: 52,
+    paddingHorizontal: spacing.lg,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  timerButtonRunning: { backgroundColor: colors.surfaceSunk },
+  timerButtonLabel: { fontFamily: font.monoSemiBold, fontSize: 18, lineHeight: 24, color: colors.ink },
+  timerButtonNote: { fontFamily: font.mono, fontSize: 12, lineHeight: 17, color: colors.inkMuted },
   stepPressed: { backgroundColor: colors.surfaceSunk },
   /** Faite : elle reste lisible — on doit pouvoir revenir en arrière — mais recule. */
   stepDone: { opacity: 0.42, backgroundColor: colors.surfaceSunk },

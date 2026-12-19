@@ -14,7 +14,7 @@ import * as Notifications from 'expo-notifications';
 import { Stack, useRootNavigationState, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useRef } from 'react';
-import { AppState, View } from 'react-native';
+import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { FeedbackProvider } from '../src/components/Feedback';
@@ -24,9 +24,7 @@ import { RecipeProvider } from '../src/recipes/RecipeContext';
 import { SessionProvider, useSession } from '../src/session/SessionContext';
 import { ShoppingSessionProvider } from '../src/shopping/ShoppingSessionContext';
 import { colors, font } from '../src/theme';
-import { rescheduleTimerNotifications } from '../src/timers/timerNotifications';
-import { settleTimers } from '../src/timers/timerRules';
-import { updateTimers } from '../src/timers/timerStore';
+import { TimerProvider } from '../src/timers/TimerProvider';
 
 // Une alerte de péremption doit s'afficher même si l'application est ouverte :
 // c'est souvent à ce moment-là qu'on décide du repas. Un minuteur, lui, sonne
@@ -66,7 +64,7 @@ export default function RootLayout() {
         <SessionProvider>
           <ExpiryAlerts />
           <NotificationRouting />
-          <TimerSettling />
+          <TimerProvider>
           <RecipeProvider>
             <ShoppingSessionProvider>
               <StatusBar style="dark" />
@@ -99,10 +97,11 @@ export default function RootLayout() {
                 <Stack.Screen name="saved/index" options={{ title: 'Mes recettes' }} />
                 <Stack.Screen name="saved/[id]" options={{ title: 'Recette enregistrée' }} />
                 <Stack.Screen name="recipe-import" options={{ title: 'Importer une recette' }} />
-                <Stack.Screen name="cooking/[sessionId]" options={{ title: 'En cuisine' }} />
+                <Stack.Screen name="cooking/[sessionId]" options={{ headerShown: false }} />
               </Stack>
             </ShoppingSessionProvider>
           </RecipeProvider>
+          </TimerProvider>
         </SessionProvider>
       </FeedbackProvider>
     </SafeAreaProvider>
@@ -156,35 +155,6 @@ function NotificationRouting() {
     );
     if (route) router.push(route);
   }, [navigationReady, response, router]);
-
-  return null;
-}
-
-/**
- * Au retour au premier plan, un minuteur dont l'échéance est passée devient
- * « terminé », daté de son échéance : il a sonné pendant l'absence.
- */
-function TimerSettling() {
-  useEffect(() => {
-    const settle = () => {
-      updateTimers((timers) => {
-        const settled = settleTimers(timers, Date.now());
-        return settled.some((timer, index) => timer.state !== timers[index].state) ? settled : timers;
-      })
-        // Un arrêt forcé efface les alarmes : les minuteurs en cours retrouvent ici leur notification.
-        .then((timers) => rescheduleTimerNotifications(timers))
-        .catch(() => {
-          // Un stockage illisible ne doit pas empêcher d'utiliser l'application ; rien n'est écrit.
-        });
-    };
-
-    settle();
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') settle();
-    });
-
-    return () => subscription.remove();
-  }, []);
 
   return null;
 }

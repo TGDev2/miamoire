@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -25,8 +25,11 @@ import type {
   Reference,
 } from '../api/types';
 import { Badge, Button, Card, Chip, DateField, ErrorBanner, SectionTitle } from '../components/ui';
+import { cookingSourceFor } from '../cooking/cookingProgress';
+import { openSession } from '../cooking/cookingSessions';
 import * as haptics from '../haptics';
-import { CookMode } from './CookMode';
+import { TimerTray } from '../timers/TimerTrayView';
+import { useTimers } from '../timers/TimerProvider';
 import { readSteps } from './recipeSteps';
 import { colors, feasibilityPresentation, font, mealSlotOptions, radius, spacing, text, thermal } from '../theme';
 
@@ -89,15 +92,15 @@ export function RecipeDetailView({
   const [resolvingKey, setResolvingKey] = useState<string | null>(null);
 
   /**
-   * Le mode cuisine, et les étapes déjà faites.
-   *
-   * L'avancement vit ici plutôt que dans le mode lui-même : fermer le plan de
-   * travail pour vérifier une quantité, puis y revenir, ne doit pas décocher
-   * les quatre étapes qu'on venait de faire.
+   * Le mode cuisine est une route : la session (recette, étapes cochées) est
+   * enregistrée sur le téléphone, et la même recette venue du même endroit
+   * rouvre la même session. L'endroit se lit une fois, à l'ouverture de la fiche :
+   * enregistrer une proposition en cours de route ne change pas la session.
    */
-  const [cooking, setCooking] = useState(false);
   const steps = useMemo(() => readSteps(recipe).steps, [recipe]);
-  const [stepsDone, setStepsDone] = useState<boolean[]>(() => steps.map(() => false));
+  const cookingOrigin = useRef({ savedId, mealPlanEntryId });
+  const [openingCook, setOpeningCook] = useState(false);
+  const { timers } = useTimers();
 
   /**
    * L'apprentissage par la recette.
@@ -356,6 +359,21 @@ export function RecipeDetailView({
     }
   }
 
+  /** Crée la session de cuisine de cette recette, ou reprend celle qui existe, puis y va. */
+  async function startCooking() {
+    haptics.tap();
+    setOpeningCook(true);
+    setError(null);
+    try {
+      const session = await openSession(recipe, cookingSourceFor(cookingOrigin.current), Date.now());
+      router.push(`/cooking/${encodeURIComponent(session.id)}`);
+    } catch {
+      setError("Impossible d'ouvrir le mode cuisine : la session n'a pas pu être enregistrée sur le téléphone.");
+    } finally {
+      setOpeningCook(false);
+    }
+  }
+
   async function toggleSaved() {
     setError(null);
     setSaving(true);
@@ -399,18 +417,11 @@ export function RecipeDetailView({
       style={styles.flex}
       behavior={Platform.select({ ios: 'padding', default: undefined })}
     >
-      <CookMode
-        recipe={recipe}
-        visible={cooking}
-        done={stepsDone}
-        onToggleStep={(position) =>
-          setStepsDone((current) => current.map((value, index) => (index === position ? !value : value)))
-        }
-        onClose={() => setCooking(false)}
-      />
-
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       <ErrorBanner message={error} />
+
+      {/* Les minuteurs qui tournent restent à portée de vue, d'une recette à l'autre. */}
+      {timers.length > 0 ? <TimerTray /> : null}
 
       <Badge label={presentation.label} level={presentation.level} />
       <Text style={[text.display, styles.title]}>{recipe.recipeName}</Text>
@@ -432,10 +443,8 @@ export function RecipeDetailView({
         <Button
           label="Passer en mode cuisine"
           icon="chef-hat"
-          onPress={() => {
-            haptics.tap();
-            setCooking(true);
-          }}
+          loading={openingCook}
+          onPress={() => void startCooking()}
           hint="Grandes étapes à cocher, écran qui reste allumé"
           style={styles.cookMode}
         />
