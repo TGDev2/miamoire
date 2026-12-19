@@ -10,6 +10,7 @@ use App\Repository\HouseholdProductVariantRepository;
 use App\Service\Ai\RecipeNormalizer;
 use App\Service\Ai\RecipePlan;
 use App\Service\Ai\RecipePlanService;
+use App\Service\Ai\RecipeStructure;
 use App\Service\Ai\Safety\DietaryGuardFactory;
 use App\Service\Ai\Safety\RecipeSafetyFilter;
 use App\Service\Inventory\InventoryAggregator;
@@ -90,6 +91,12 @@ class RecipeImportService
 
             $recipe = $this->normalizer->normalize($resolved);
             $recipe['stockConsumptionProposal'] = $this->merged($recipe['stockConsumptionProposal']);
+            // A spice key the household's inventory does not know designates no jar:
+            // the spice stays, without a key.
+            $recipe['spices'] = RecipeStructure::withKnownSpiceKeys(
+                $recipe['spices'],
+                array_map('strval', array_keys($inStock)),
+            );
 
             $labels = array_map(static fn (KnownFood $food): string => $food->label, $known);
             $safety = $this->safetyFilter->apply([$recipe], $guard, $labels);
