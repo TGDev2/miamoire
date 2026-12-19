@@ -138,7 +138,8 @@ test('le geste explicite put remplace toujours la sévérité, y compris à la b
     { kind: 'put', label: 'Arachide', severity: 'preference' },
     [exclusion('Arachide', 'preference')],
   );
-  await expectChange([exclusion('Arachide', 'allergy')], add('Arachide', 'preference'), [exclusion('Arachide', 'allergy')]);
+  // Same list, the add example of the third guarantee: only put lowers the severity.
+  await expectChange([exclusion('Arachide', 'allergy')], add('  Arachide  ', 'preference'), [exclusion('Arachide', 'allergy')]);
 });
 
 test('exclusionAddNotice rend null hors ajout sur un libellé présent, et dit la sévérité gardée ou durcie', async () => {
