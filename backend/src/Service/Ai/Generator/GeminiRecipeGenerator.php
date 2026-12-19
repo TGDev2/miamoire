@@ -38,6 +38,11 @@ class GeminiRecipeGenerator implements RecipeGeneratorInterface
 
     private bool $thinkingLevelRefused = false;
 
+    /** Le délai d'une tentative, partagé par ses requêtes (la rejouée comprise). */
+    private readonly ModelTimeBudget $timeBudget;
+
+    private readonly ChainClock $clock;
+
     public function __construct(
         private readonly HttpClientInterface $httpClient,
         private readonly LoggerInterface $logger,
@@ -47,7 +52,11 @@ class GeminiRecipeGenerator implements RecipeGeneratorInterface
         private readonly string $receiptModel = '',
         private readonly string $recipeThinking = '',
         private readonly string $receiptThinking = '',
+        ?ModelTimeBudget $timeBudget = null,
+        ?ChainClock $clock = null,
     ) {
+        $this->timeBudget = $timeBudget ?? new ModelTimeBudget();
+        $this->clock = $clock ?? new SystemChainClock();
     }
 
     public function isConfigured(): bool
@@ -152,6 +161,8 @@ class GeminiRecipeGenerator implements RecipeGeneratorInterface
             '',
             $this->recipeThinking,
             $this->receiptThinking,
+            $this->timeBudget,
+            $this->clock,
         );
         $narrowed->thinkingLevel = $this->thinkingLevel;
 
@@ -161,6 +172,9 @@ class GeminiRecipeGenerator implements RecipeGeneratorInterface
     public function generate(string $systemPrompt, string $userPayload, array $schema, array $images = []): string
     {
         $this->thinkingLevelRefused = false;
+        // Une seule échéance pour toute la tentative : la requête rejouée sans
+        // niveau de réflexion n'a que le temps qui reste.
+        $deadline = $this->clock->now() + $this->timeBudget->attemptSeconds();
         $model = $this->models()[0];
 
         // A bare string stays a bare string; photos turn the input into parts,
@@ -197,7 +211,7 @@ class GeminiRecipeGenerator implements RecipeGeneratorInterface
             $body['generation_config'] = ['thinking_level' => $this->thinkingLevel];
         }
 
-        [$status, $payload] = $this->send($body);
+        [$status, $payload] = $this->send($body, $deadline);
 
         // Un niveau que ce modèle ne prend pas en charge « provoque une erreur » :
         // on rejoue une fois la même requête sans lui plutôt que de perdre un
@@ -210,7 +224,7 @@ class GeminiRecipeGenerator implements RecipeGeneratorInterface
             $this->thinkingLevelRefused = true;
 
             unset($body['generation_config']);
-            [$status, $payload] = $this->send($body);
+            [$status, $payload] = $this->send($body, $deadline);
         }
 
         if ($status >= 400) {
@@ -301,12 +315,26 @@ class GeminiRecipeGenerator implements RecipeGeneratorInterface
     /**
      * Un appel à l'Interactions API.
      *
+     * `timeout` seul est un délai d'inactivité : un modèle qui égrène sa
+     * réponse le repousserait sans fin. `max_duration` borne la durée totale.
+     *
      * @param array<string, mixed> $body
      *
      * @return array{int, array<string, mixed>} le statut et la charge utile
      */
-    private function send(array $body): array
+    private function send(array $body, float $deadline): array
     {
+        $left = $deadline - $this->clock->now();
+
+        // Plus de temps : aucune requête ne part, c'est un délai dépassé.
+        if ($left <= 1e-6) {
+            throw new RecipeGeneratorUnavailableException(
+                'Le service de recettes est injoignable. Vérifiez votre connexion et réessayez.',
+                ModelFailure::Timeout,
+                sprintf('délai de la tentative écoulé (%s s)', $this->timeBudget->attemptSeconds()),
+            );
+        }
+
         try {
             $response = $this->httpClient->request('POST', self::ENDPOINT, [
                 'headers' => [
@@ -314,7 +342,8 @@ class GeminiRecipeGenerator implements RecipeGeneratorInterface
                     'Content-Type' => 'application/json',
                 ],
                 'json' => $body,
-                'timeout' => 90,
+                'timeout' => $left,
+                'max_duration' => $left,
             ]);
 
             $status = $response->getStatusCode();

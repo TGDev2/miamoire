@@ -62,6 +62,9 @@ services:
             $recipeThinking: '%env(GEMINI_RECIPE_THINKING)%'
             $receiptThinking: '%env(GEMINI_RECEIPT_THINKING)%'
 
+    # L'horloge de la chaîne de modèles : monotone en service, factice dans les tests.
+    App\Service\Ai\Generator\ChainClock: '@App\Service\Ai\Generator\SystemChainClock'
+
     # `defined:` ne lève jamais d'exception : une absence se lit comme `false`,
     # jamais comme un conteneur qui refuse de se construire.
     App\Command\ConfigCheckCommand:

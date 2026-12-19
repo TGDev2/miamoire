@@ -34,6 +34,10 @@ class RecipeGeneratorFactory
         private readonly LoggerInterface $logger,
         private readonly string $provider,
         private readonly string $receiptProvider = '',
+        // Le budget et l'horloge de la chaîne ; les tentatives Gemini tiennent
+        // les leurs de l'instance `$gemini` (les mêmes services, dans le conteneur).
+        private readonly ?ModelTimeBudget $timeBudget = null,
+        private readonly ?ChainClock $clock = null,
     ) {
     }
 
@@ -43,7 +47,14 @@ class RecipeGeneratorFactory
      */
     public function forProvider(string $provider): RecipeGeneratorInterface
     {
-        return (new self($this->gemini, $this->claude, $this->logger, $provider))->create();
+        return (new self(
+            $this->gemini,
+            $this->claude,
+            $this->logger,
+            $provider,
+            timeBudget: $this->timeBudget,
+            clock: $this->clock,
+        ))->create();
     }
 
     /** La chaîne des recettes (compatibilité). */
@@ -79,7 +90,7 @@ class RecipeGeneratorFactory
         // Une seule tentative n'a rien à enchaîner : inutile de l'emballer.
         return 1 === \count($attempts)
             ? $attempts[0]
-            : new FallbackRecipeGenerator($attempts, $this->logger);
+            : new FallbackRecipeGenerator($attempts, $this->logger, $this->timeBudget, $this->clock);
     }
 
     /**
