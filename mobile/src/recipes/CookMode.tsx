@@ -108,7 +108,8 @@ export function CookMode({ session: initial, initialStep }: { session: CookingSe
     const top = tops.current[position];
     if (top === undefined || scrolledTo.current === position) return;
     scrolledTo.current = position;
-    scroller.current?.scrollTo({ y: Math.max(0, top - spacing.sm), animated: false });
+    // Un défilement demandé avant que le contenu soit mesuré est ignoré : on laisse passer la mise en page.
+    setTimeout(() => scroller.current?.scrollTo({ y: Math.max(0, top - spacing.sm), animated: false }), 100);
   };
 
   // Une notification touchée pendant que le mode cuisine est ouvert change `step` : on y va aussi.
@@ -337,7 +338,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   stepRow: { flexDirection: 'row', gap: spacing.md, padding: spacing.lg },
-  trayScroll: { flexGrow: 0, maxHeight: '38%' },
+  trayScroll: { flexGrow: 0, maxHeight: '30%' },
   trayContent: { paddingHorizontal: spacing.lg },
   saveError: { ...text.small, color: thermal.critical.line, paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
   /** Un appui lance : la cible fait toute la largeur de la carte, pour des mains occupées. */

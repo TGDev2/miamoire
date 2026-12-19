@@ -5,7 +5,6 @@ import { StyleSheet, View } from 'react-native';
 import { ApiError, api } from '../../src/api/client';
 import type { ConfirmationResponse, RecipePlan, SavedRecipe } from '../../src/api/types';
 import { Button, EmptyState, ErrorBanner, Loader } from '../../src/components/ui';
-import { openSession } from '../../src/cooking/cookingSessions';
 import { RecipeDetailView } from '../../src/recipes/RecipeDetailView';
 import { spacing } from '../../src/theme';
 
@@ -85,7 +84,7 @@ export default function SavedRecipeScreen() {
     );
   }
 
-  const recipeView = (
+  return (
     <RecipeDetailView
       recipe={saved.recipe}
       plan={plan}
@@ -100,25 +99,8 @@ export default function SavedRecipeScreen() {
       }}
     />
   );
-
-  if (!__DEV__) return recipeView;
-
-  // Développement seulement : ouvre la session de cuisine de cette recette, pour
-  // éprouver les minuteurs avant que le mode cuisine ne la crée lui-même.
-  const openCooking = async () => {
-    const session = await openSession(saved.recipe, { savedRecipeId: saved.id, mealPlanEntryId }, Date.now());
-    router.push(`/cooking/${session.id}?step=0`);
-  };
-
-  return (
-    <View style={styles.devHost}>
-      <Button label="Session de cuisine (dev)" variant="ghost" icon="pot-steam-outline" onPress={() => void openCooking()} />
-      {recipeView}
-    </View>
-  );
 }
 
 const styles = StyleSheet.create({
   failure: { padding: spacing.lg },
-  devHost: { flex: 1 },
 });
