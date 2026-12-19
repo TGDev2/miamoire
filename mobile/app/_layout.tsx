@@ -11,33 +11,31 @@ import {
 } from '@expo-google-fonts/martian-mono';
 import { useFonts } from 'expo-font';
 import * as Notifications from 'expo-notifications';
-import { Stack, useRouter } from 'expo-router';
+import { Stack, useRootNavigationState, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import React, { useEffect } from 'react';
-import { View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { AppState, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { FeedbackProvider } from '../src/components/Feedback';
+import { presentationFor, routeForNotification } from '../src/notifications/routing';
 import { useExpiryAlerts } from '../src/notifications/useExpiryAlerts';
 import { RecipeProvider } from '../src/recipes/RecipeContext';
 import { SessionProvider, useSession } from '../src/session/SessionContext';
 import { ShoppingSessionProvider } from '../src/shopping/ShoppingSessionContext';
 import { colors, font } from '../src/theme';
+import { settleTimers } from '../src/timers/timerRules';
+import { updateTimers } from '../src/timers/timerStore';
 
 // Une alerte de péremption doit s'afficher même si l'application est ouverte :
-// c'est souvent à ce moment-là qu'on décide du repas.
+// c'est souvent à ce moment-là qu'on décide du repas. Un minuteur, lui, sonne
+// aussi : `presentationFor` décide selon la notification.
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldPlaySound: false,
-    shouldSetBadge: false,
-    shouldShowBanner: true,
-    shouldShowList: true,
-  }),
+  handleNotification: async (notification) =>
+    presentationFor(notification.request.content.data as Record<string, unknown> | null),
 });
 
 export default function RootLayout() {
-  const router = useRouter();
-
   // Les deux familles portent toute l'identité de l'interface : rendre avant
   // qu'elles soient prêtes ferait clignoter chaque écran de la police système
   // vers la sienne. On retient le rendu sur le givre, le temps du chargement —
@@ -51,19 +49,6 @@ export default function RootLayout() {
     [font.monoMedium]: MartianMono_500Medium,
     [font.monoSemiBold]: MartianMono_600SemiBold,
   });
-
-  // Toucher l'alerte doit mener à l'aliment concerné, pas à l'écran d'accueil.
-  useEffect(() => {
-    const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
-      const { stockItemId } = response.notification.request.content.data as {
-        stockItemId?: string;
-      };
-
-      if (stockItemId) router.push(`/item/${stockItemId}`);
-    });
-
-    return () => subscription.remove();
-  }, [router]);
 
   // Une police introuvable ne doit pas bloquer l'application : on rend alors
   // avec les polices système plutôt que de laisser un écran vide définitif.
@@ -79,6 +64,8 @@ export default function RootLayout() {
       <FeedbackProvider>
         <SessionProvider>
           <ExpiryAlerts />
+          <NotificationRouting />
+          <TimerSettling />
           <RecipeProvider>
             <ShoppingSessionProvider>
               <StatusBar style="dark" />
@@ -111,6 +98,7 @@ export default function RootLayout() {
                 <Stack.Screen name="saved/index" options={{ title: 'Mes recettes' }} />
                 <Stack.Screen name="saved/[id]" options={{ title: 'Recette enregistrée' }} />
                 <Stack.Screen name="recipe-import" options={{ title: 'Importer une recette' }} />
+                <Stack.Screen name="cooking/[sessionId]" options={{ title: 'En cuisine' }} />
               </Stack>
             </ShoppingSessionProvider>
           </RecipeProvider>
@@ -131,6 +119,68 @@ function ExpiryAlerts() {
   const { household } = useSession();
 
   useExpiryAlerts(household !== null);
+
+  return null;
+}
+
+/**
+ * Toucher une notification mène à ce qu'elle annonce : l'aliment d'une alerte de
+ * péremption, l'étape d'un minuteur.
+ *
+ * `useLastNotificationResponse` couvre les deux cas : l'appui application
+ * ouverte, et celui qui la démarre à froid (la réponse est alors lue au
+ * lancement). La réponse est effacée une fois traitée, et son identifiant
+ * retenu : un nouveau rendu ou un retour sur l'application ne rejoue pas la navigation.
+ * On attend que la navigation racine soit montée : pousser une route avant
+ * ferait échouer le démarrage à froid.
+ */
+function NotificationRouting() {
+  const router = useRouter();
+  const navigationReady = Boolean(useRootNavigationState()?.key);
+  const response = Notifications.useLastNotificationResponse();
+  const handled = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!navigationReady || !response) return;
+    if (response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
+
+    const key = `${response.notification.request.identifier}@${response.notification.date}`;
+    if (handled.current === key) return;
+    handled.current = key;
+
+    Notifications.clearLastNotificationResponse();
+
+    const route = routeForNotification(
+      response.notification.request.content.data as Record<string, unknown> | null,
+    );
+    if (route) router.push(route);
+  }, [navigationReady, response, router]);
+
+  return null;
+}
+
+/**
+ * Au retour au premier plan, un minuteur dont l'échéance est passée devient
+ * « terminé », daté de son échéance : il a sonné pendant l'absence.
+ */
+function TimerSettling() {
+  useEffect(() => {
+    const settle = () => {
+      updateTimers((timers) => {
+        const settled = settleTimers(timers, Date.now());
+        return settled.some((timer, index) => timer.state !== timers[index].state) ? settled : timers;
+      }).catch(() => {
+        // Un stockage illisible ne doit pas empêcher d'utiliser l'application ; rien n'est écrit.
+      });
+    };
+
+    settle();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') settle();
+    });
+
+    return () => subscription.remove();
+  }, []);
 
   return null;
 }
