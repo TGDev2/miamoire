@@ -52,6 +52,7 @@ services:
     App\Service\Ai\Generator\ClaudeRecipeGenerator:
         arguments:
             $apiKey: '%env(ANTHROPIC_API_KEY)%'
+            $anthropicModel: '%env(ANTHROPIC_MODEL)%'
 
     App\Service\Ai\Generator\GeminiRecipeGenerator:
         arguments:

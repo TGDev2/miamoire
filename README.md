@@ -756,7 +756,12 @@ Pour ajouter Claude en dernier recours, une fois les modèles gratuits épuisés
 ```dotenv
 RECIPE_PROVIDER=gemini,claude
 ANTHROPIC_API_KEY=sk-ant-...
+ANTHROPIC_MODEL=claude-opus-5-5
 ```
+
+Le modèle de Claude se règle par `ANTHROPIC_MODEL` (valeur par défaut :
+`claude-opus-5-5`). Claude reste éteint, donc gratuit, tant que
+`ANTHROPIC_API_KEY` est vide.
 
 Un fournisseur sans clé est simplement retiré de la liste : nommer Claude sans
 renseigner sa clé ne déclenche donc aucun appel payant, et ne casse rien.
