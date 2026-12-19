@@ -28,6 +28,7 @@ import { Badge, Button, Card, Chip, DateField, ErrorBanner, SectionTitle } from 
 import { cookingSourceFor } from '../cooking/cookingProgress';
 import { openSession } from '../cooking/cookingSessions';
 import * as haptics from '../haptics';
+import type { CookRoute } from './CookMode';
 import { TimerTray } from '../timers/TimerTrayView';
 import { useTimers } from '../timers/TimerProvider';
 import { readSteps } from './recipeSteps';
@@ -366,7 +367,8 @@ export function RecipeDetailView({
     setError(null);
     try {
       const session = await openSession(recipe, cookingSourceFor(cookingOrigin.current), Date.now());
-      router.push(`/cooking/${encodeURIComponent(session.id)}`);
+      const route: CookRoute = `/cooking/${encodeURIComponent(session.id)}`;
+      router.push(route);
     } catch {
       setError("Impossible d'ouvrir le mode cuisine : la session n'a pas pu être enregistrée sur le téléphone.");
     } finally {

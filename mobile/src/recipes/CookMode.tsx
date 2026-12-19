@@ -82,6 +82,9 @@ function StepText({ value }: { value: string }) {
  *
  * `initialStep` (`?step=` d'une notification) fait défiler jusqu'à l'étape.
  */
+/** L'adresse d'une session de cuisine : `/cooking/<identifiant>`, avec `?step=<n>` pour viser une étape. */
+export type CookRoute = `/cooking/${string}`;
+
 export function CookMode({ session: initial, initialStep }: { session: CookingSession; initialStep?: number }) {
   useKeepAwake();
 
