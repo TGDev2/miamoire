@@ -44,6 +44,7 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test \"src/**/*.test.mjs\"",
+    "timeline:demo": "node --experimental-strip-types scripts/timeline-demo.mjs",
     "distribute:android": "node scripts/distribute-android.mjs"
   },
   "private": true
