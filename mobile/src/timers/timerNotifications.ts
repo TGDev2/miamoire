@@ -67,7 +67,13 @@ export function timerNotificationRequest(timer: Timer): Notifications.Notificati
   };
 }
 
-/** Le canal se crée une fois ; Android ignore ensuite tout changement de son ou de vibration. */
+/**
+ * Le canal se crée une fois ; Android ignore ensuite tout changement de son ou de vibration.
+ *
+ * Pas de clé `sound` : expo-notifications prend sa valeur pour un nom de fichier
+ * (« default » n'en est pas un) ; absente, le canal reçoit le son de notification
+ * par défaut du téléphone.
+ */
 export async function ensureTimerChannel(): Promise<void> {
   if (Platform.OS !== 'android') return;
 
@@ -75,7 +81,6 @@ export async function ensureTimerChannel(): Promise<void> {
     name: 'Minuteurs',
     description: 'Sonne quand un minuteur de cuisine est terminé.',
     importance: Notifications.AndroidImportance.MAX,
-    sound: 'default',
     enableVibrate: true,
     vibrationPattern: VIBRATION_PATTERN,
     lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
