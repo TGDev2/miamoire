@@ -14,9 +14,11 @@ use Psr\Log\LoggerInterface;
  * Un modèle épuisé n'épuise donc pas le suivant : le secours ne coûte rien, il
  * suffisait de le brancher.
  *
- * La chaîne n'avance que sur `RecipeGeneratorUnavailableException`. Une clé
- * invalide ou un modèle inexistant arrête tout, et c'est voulu : les rejouer
- * ailleurs ne ferait que retarder le seul message qui aide l'utilisateur.
+ * La chaîne n'avance que sur `RecipeGeneratorUnavailableException`, dont un
+ * modèle inconnu ou retiré fait partie : un retrait sans préavis ne doit pas
+ * couper l'onglet Cuisiner. Une clé invalide ou une requête refusée arrête
+ * tout, et c'est voulu : les rejouer ailleurs ne ferait que retarder le seul
+ * message qui aide l'utilisateur.
  */
 class FallbackRecipeGenerator implements RecipeGeneratorInterface
 {

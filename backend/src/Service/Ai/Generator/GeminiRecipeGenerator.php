@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Service\Ai\Generator;
 
-use App\Exception\StockException;
 use Psr\Log\LoggerInterface;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
+use Symfony\Contracts\HttpClient\Exception\TimeoutExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 /**
@@ -208,33 +208,68 @@ class GeminiRecipeGenerator implements RecipeGeneratorInterface
         }
 
         if ($status >= 400) {
-            $message = $payload['error']['message'] ?? 'erreur inconnue';
+            $error = is_array($payload['error'] ?? null) ? $payload['error'] : [];
+            $message = is_string($error['message'] ?? null) ? $error['message'] : 'erreur inconnue';
+            $errorStatus = is_string($error['status'] ?? null) ? $error['status'] : '';
+            $detail = sprintf(
+                'HTTP %d%s : %s',
+                $status,
+                '' !== $errorStatus ? ' '.$errorStatus : '',
+                mb_substr($message, 0, 200),
+            );
+
             $this->logger->error('Gemini a refusé la requête', [
                 'model' => $model,
                 'status' => $status,
                 'body' => $payload,
             ]);
 
-            // 429 et 5xx disent « pas ici, pas maintenant » : la chaîne continue.
-            // 400, 401 et 403 disent « pas comme ça » : les rejouer ailleurs ne
+            $unknownModel = 404 === $status
+                || 'NOT_FOUND' === $errorStatus
+                || (400 === $status && false !== stripos($message, 'not found'));
+
+            if ($unknownModel && 429 !== $status) {
+                $this->logger->warning('Modèle Gemini inconnu ou retiré', ['model' => $model]);
+            }
+
+            // 429, 5xx et un modèle inconnu ou retiré disent « pas ici, pas
+            // maintenant » : la chaîne continue, un autre modèle peut répondre.
+            // Les autres 4xx disent « pas comme ça » : les rejouer ailleurs ne
             // ferait que retarder le seul message qui aide.
             throw match (true) {
-                429 === $status => new RecipeGeneratorUnavailableException($this->quotaMessage($payload)),
-                $status >= 500 => new RecipeGeneratorUnavailableException(sprintf(
-                    'Gemini est momentanément indisponible (%d).',
-                    $status,
-                )),
-                400 === $status => new StockException(
-                    'Requête refusée par Gemini. Vérifiez que GEMINI_MODEL désigne un modèle existant.',
+                429 === $status => new RecipeGeneratorUnavailableException(
+                    $this->quotaMessage($payload),
+                    ModelFailure::Quota,
+                    $detail,
                 ),
-                401 === $status, 403 === $status => new StockException(
+                $unknownModel => new RecipeGeneratorUnavailableException(
+                    sprintf(
+                        'Le modèle Gemini « %s » est inconnu ou retiré. Vérifiez GEMINI_MODEL, GEMINI_RECIPE_MODEL et GEMINI_RECEIPT_MODEL.',
+                        $model,
+                    ),
+                    ModelFailure::UnknownModel,
+                    $detail,
+                ),
+                $status >= 500 => new RecipeGeneratorUnavailableException(
+                    sprintf('Gemini est momentanément indisponible (%d).', $status),
+                    ModelFailure::Unavailable,
+                    $detail,
+                ),
+                400 === $status => new RecipeGeneratorRejectedException(
+                    'Requête refusée par Gemini. Vérifiez que GEMINI_MODEL, GEMINI_RECIPE_MODEL et GEMINI_RECEIPT_MODEL désignent des modèles existants.',
+                    ModelFailure::Rejected,
+                    $detail,
+                ),
+                401 === $status, 403 === $status => new RecipeGeneratorRejectedException(
                     'Clé GEMINI_API_KEY invalide ou sans accès à ce modèle.',
+                    ModelFailure::InvalidKey,
+                    $detail,
                 ),
-                default => new StockException(sprintf(
-                    'Le générateur de recettes a échoué (%d) : %s',
-                    $status,
-                    $message,
-                )),
+                default => new RecipeGeneratorRejectedException(
+                    sprintf('Le générateur de recettes a échoué (%d) : %s', $status, $message),
+                    ModelFailure::Rejected,
+                    $detail,
+                ),
             };
         }
 
@@ -247,7 +282,11 @@ class GeminiRecipeGenerator implements RecipeGeneratorInterface
                 'body' => $payload,
             ]);
 
-            throw new StockException('Réponse inexploitable du générateur de recettes.');
+            throw new RecipeGeneratorRejectedException(
+                'Réponse inexploitable du générateur de recettes.',
+                ModelFailure::Unreadable,
+                sprintf('HTTP %d : aucun texte dans la réponse', $status),
+            );
         }
 
         return $text;
@@ -285,6 +324,9 @@ class GeminiRecipeGenerator implements RecipeGeneratorInterface
             // fournisseur, peut très bien répondre.
             throw new RecipeGeneratorUnavailableException(
                 'Le service de recettes est injoignable. Vérifiez votre connexion et réessayez.',
+                $exception instanceof TimeoutExceptionInterface ? ModelFailure::Timeout : ModelFailure::Unavailable,
+                mb_substr($exception->getMessage(), 0, 200),
+                $exception,
             );
         }
 

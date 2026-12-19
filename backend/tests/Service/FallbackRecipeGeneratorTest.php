@@ -51,7 +51,10 @@ class FallbackRecipeGeneratorTest extends TestCase
         self::assertSame('{"troisieme":true}', $chain->generate('sys', 'user', []));
     }
 
-    /** Une clé révoquée ou un modèle inexistant échouera identiquement partout. */
+    /**
+     * Une clé révoquée échouera identiquement partout ; un modèle inconnu ou
+     * retiré, lui, fait désormais avancer la chaîne.
+     */
     public function testStopsOnAFailureThatWouldRepeatElsewhere(): void
     {
         $second = $this->attempt('{"jamais":true}');
