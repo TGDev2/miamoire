@@ -27,6 +27,7 @@ import type {
 import { Badge, Button, Card, Chip, DateField, ErrorBanner, SectionTitle } from '../components/ui';
 import * as haptics from '../haptics';
 import { CookMode } from './CookMode';
+import { readSteps } from './recipeSteps';
 import { colors, feasibilityPresentation, font, mealSlotOptions, radius, spacing, text, thermal } from '../theme';
 
 /**
@@ -95,7 +96,8 @@ export function RecipeDetailView({
    * les quatre étapes qu'on venait de faire.
    */
   const [cooking, setCooking] = useState(false);
-  const [stepsDone, setStepsDone] = useState<boolean[]>(() => recipe.steps.map(() => false));
+  const steps = useMemo(() => readSteps(recipe).steps, [recipe]);
+  const [stepsDone, setStepsDone] = useState<boolean[]>(() => steps.map(() => false));
 
   /**
    * L'apprentissage par la recette.
@@ -426,7 +428,7 @@ export function RecipeDetailView({
           les ingrédients, les manquants et les adaptations — un défilement à
           refaire à chaque ouverture, alors que c'est la seule chose dont on ait
           besoin une fois devant les plaques. On y entre d'ici. */}
-      {recipe.steps.length > 0 ? (
+      {steps.length > 0 ? (
         <Button
           label="Passer en mode cuisine"
           icon="chef-hat"
@@ -610,10 +612,10 @@ export function RecipeDetailView({
           information — l'ordre — et non une décoration. Il est composé dans la
           voix machine, en retrait, pour ne pas concurrencer l'instruction. */}
       <SectionTitle>Préparation</SectionTitle>
-      {recipe.steps.map((step, position) => (
+      {steps.map((step, position) => (
         <View key={`step-${position}`} style={styles.step}>
           <Text style={styles.stepNumber}>{String(position + 1).padStart(2, '0')}</Text>
-          <Text style={[text.body, styles.flex]}>{step}</Text>
+          <Text style={[text.body, styles.flex]}>{step.text}</Text>
         </View>
       ))}
 

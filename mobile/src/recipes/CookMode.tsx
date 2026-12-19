@@ -30,6 +30,7 @@ import type { Recipe } from '../api/types';
 import { Icon } from '../components/ui';
 import * as haptics from '../haptics';
 import { colors, font, radius, spacing, text, thermal } from '../theme';
+import { readSteps } from './recipeSteps';
 
 /**
  * Ce qui se lit comme une durée ou une température dans une instruction.
@@ -124,7 +125,8 @@ function CookSurface({
 
   const insets = useSafeAreaInsets();
   const completed = done.filter(Boolean).length;
-  const total = recipe.steps.length;
+  const steps = useMemo(() => readSteps(recipe).steps, [recipe]);
+  const total = steps.length;
 
   return (
     <View style={[styles.surface, { paddingTop: insets.top }]}>
@@ -157,7 +159,7 @@ function CookSurface({
       {/* Un segment par étape : la progression est un compte d'étapes réelles,
           pas un pourcentage lissé. */}
       <View style={styles.track} importantForAccessibility="no-hide-descendants">
-        {recipe.steps.map((step, position) => (
+        {steps.map((step, position) => (
           <View
             key={`track-${position}`}
             style={[styles.segment, done[position] ? styles.segmentDone : null]}
@@ -166,7 +168,7 @@ function CookSurface({
       </View>
 
       <ScrollView contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 96 }]}>
-        {recipe.steps.map((step, position) => {
+        {steps.map((step, position) => {
           const checked = Boolean(done[position]);
 
           return (
@@ -178,7 +180,7 @@ function CookSurface({
               }}
               accessibilityRole="checkbox"
               accessibilityState={{ checked }}
-              accessibilityLabel={`Étape ${position + 1}. ${step}`}
+              accessibilityLabel={`Étape ${position + 1}. ${step.text}`}
               accessibilityHint={checked ? 'Marquer comme à faire' : 'Marquer comme faite'}
               style={({ pressed }) => [
                 styles.step,
@@ -195,7 +197,7 @@ function CookSurface({
               </View>
 
               <View style={styles.stepBody}>
-                <StepText value={step} />
+                <StepText value={step.text} />
               </View>
             </Pressable>
           );

@@ -559,6 +559,46 @@ export interface ConsumptionLine {
   unit: Unit;
 }
 
+export type StepAttention = 'active' | 'passive';
+
+export type StepEquipment = 'none' | 'oven' | 'microwave' | 'blender';
+
+/** Ce que l'API sert pour une étape de la forme v2 (le texte reste dans `Recipe.steps`). */
+export interface StepDetail {
+  /** 0 = pas de durée. */
+  minutes: number;
+  /** `active` : le cuisinier est occupé ; `passive` : cela se fait seul. */
+  attention: StepAttention;
+  /** Numéros (base 1) des étapes qui doivent être finies avant celle-ci. */
+  after: number[];
+  equipment: StepEquipment;
+  /** En °C ; 0 hors four. */
+  ovenTemperature: number;
+}
+
+export type SpiceMeasure = 'pinch' | 'teaspoon' | 'tablespoon';
+
+export type SpiceTechnique =
+  | 'toast_dry'
+  | 'bloom_in_fat'
+  | 'simmer_in'
+  | 'stir_in_off_heat'
+  | 'sprinkle_to_serve'
+  | 'rub_or_marinate';
+
+/** Une épice d'une recette v2. */
+export interface RecipeSpice {
+  label: string;
+  /** Clé de l'étagère à épices du foyer, ou `''` si l'épice n'est pas en stock. */
+  key: string;
+  amount: number;
+  measure: SpiceMeasure;
+  /** Numéro (base 1) de l'étape où l'épice entre ; 0 = sans étape. */
+  step: number;
+  technique: SpiceTechnique;
+  how: string;
+}
+
 export interface Recipe {
   recipeName: string;
   feasibility: Feasibility;
@@ -573,6 +613,10 @@ export interface Recipe {
   missingIngredients: RecipeIngredient[];
   substitutions: Array<{ original: string; replacedBy: string; reason: string }>;
   steps: string[];
+  /** Alignée par position sur `steps`. Absent sur une recette v1, jamais réécrite ; `[]` = recette sans structure. */
+  stepDetails?: StepDetail[];
+  /** Absent sur une recette v1. */
+  spices?: RecipeSpice[];
   stockConsumptionProposal: ConsumptionLine[];
   /** Recalculé à la génération : source de vérité au-delà de `feasibility`, que l'IA s'attribue elle-même. */
   plan: RecipePlan;
