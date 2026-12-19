@@ -150,12 +150,22 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
     () => timers.filter((timer) => timer.state === 'running').reduce((min, timer) => Math.min(min, timer.endsAt), Infinity),
     [timers],
   );
+  // L'attente est plafonnée à une minute : chaque réveil réarme la suivante. Sans cela, un réveil
+  // arrivé avant l'échéance ne changeait rien, `nextEnd` restait le même, et un minuteur de plus
+  // d'une minute ne passait jamais à « terminé » tant que l'écran restait ouvert.
+  const [wake, setWake] = useState(0);
   useEffect(() => {
     if (!Number.isFinite(nextEnd)) return undefined;
 
-    const handle = setTimeout(() => void settle(true), Math.min(Math.max(nextEnd - Date.now(), 0) + 50, MAX_WAIT));
+    const handle = setTimeout(
+      () => {
+        void settle(true);
+        setWake((count) => count + 1);
+      },
+      Math.min(Math.max(nextEnd - Date.now(), 0) + 50, MAX_WAIT),
+    );
     return () => clearTimeout(handle);
-  }, [nextEnd, settle]);
+  }, [nextEnd, settle, wake]);
 
   /** Applique un changement à la liste enregistrée, puis met la notification d'accord. */
   const change = useCallback(
