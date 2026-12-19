@@ -154,6 +154,7 @@ class RecipeGeneratorFactoryTest extends TestCase
                 new NullLogger(),
                 'medium',
                 $anthropicKey,
+                'claude-test-model',
             ),
             new NullLogger(),
             $provider,

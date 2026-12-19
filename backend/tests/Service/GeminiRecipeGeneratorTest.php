@@ -6,6 +6,7 @@ namespace App\Tests\Service;
 
 use App\Exception\StockException;
 use App\Service\Ai\Generator\GeminiRecipeGenerator;
+use App\Service\Ai\Generator\ModelFailure;
 use App\Service\Ai\Generator\RecipeGeneratorUnavailableException;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -119,15 +120,19 @@ class GeminiRecipeGeneratorTest extends TestCase
         }
     }
 
-    public function testUnknownModelIsNotTemporary(): void
+    /**
+     * Un modèle inconnu ou retiré fait avancer la chaîne : Google peut retirer
+     * un modèle sans préavis, et un autre modèle de la chaîne peut répondre.
+     */
+    public function testUnknownModelLetsTheChainMoveOn(): void
     {
         $generator = $this->generator(400, ['error' => ['message' => 'model not found']]);
 
         try {
             $generator->generate('sys', 'user', []);
             self::fail('Un modèle inexistant doit lever une exception.');
-        } catch (StockException $exception) {
-            self::assertNotInstanceOf(RecipeGeneratorUnavailableException::class, $exception);
+        } catch (RecipeGeneratorUnavailableException $exception) {
+            self::assertSame(ModelFailure::UnknownModel, $exception->failure());
         }
     }
 

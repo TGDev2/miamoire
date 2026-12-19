@@ -668,7 +668,8 @@ household in the EEA, Switzerland or the UK, Google's own terms apply the
 paid-tier rules to the unpaid quota instead (no use for product improvement,
 retention limited to abuse detection). `RECEIPT_PROVIDER` sends the receipts
 to another chain than the recipes — `claude` alone, for instance — when that
-guarantee must not depend on the household's country. When no provider
+guarantee must not depend on the household's country; `GEMINI_RECEIPT_MODEL`
+picks the Gemini models of that chain (empty: `GEMINI_MODEL`). When no provider
 answers, the receipt screen says so and names the scanner and the list, which
 need no model.
 
@@ -736,14 +737,70 @@ nommant précisément la variable à renseigner.
 
 #### Le secours, quand le quota gratuit tombe
 
-`RECIPE_PROVIDER` et `GEMINI_MODEL` sont des **listes ordonnées** : la tentative
-suivante n'est jouée que si la précédente est saturée ou en panne. Une valeur
-unique se comporte exactement comme avant.
+`RECIPE_PROVIDER`, `RECEIPT_PROVIDER` et `GEMINI_MODEL` sont des **listes
+ordonnées** : la tentative suivante n'est jouée que si la précédente est saturée,
+en panne, trop lente ou ne connaît pas le modèle demandé. Une valeur unique se
+comporte exactement comme avant.
+
+Chaque tâche a sa propre chaîne de modèles Gemini : `GEMINI_RECIPE_MODEL` pour
+les recettes, `GEMINI_RECEIPT_MODEL` pour la lecture des tickets. Une liste vide
+reprend `GEMINI_MODEL`, qui reste le repli commun aux deux tâches.
+
+Chaque tâche a aussi son niveau de réflexion (`generation_config.thinking_level`
+de l'API Interactions) : `GEMINI_RECIPE_THINKING` et `GEMINI_RECEIPT_THINKING`
+acceptent `minimal`, `low`, `medium`, `high` ou `xhigh` ; vide, le modèle garde
+son niveau par défaut. Plus le niveau est haut, plus la réponse est réfléchie et
+lente : les tickets restent bas, les recettes un cran au-dessus, sans approcher
+le délai par tentative (`MODEL_ATTEMPT_TIMEOUT`, voir « Le temps de réponse »
+plus bas) — une réponse coupée par ce délai fait passer au modèle suivant. Un
+modèle qui refuse le niveau demandé est rejoué une fois sans niveau plutôt que
+perdu.
+
+Les valeurs de `backend/.env`, retenues par le contrôle de chaîne du 19/12/2026
+et la décision du même jour pour les tickets (voir plus bas) :
 
 ```dotenv
-# Deux modèles gratuits : le second prend le relais quand le premier répond 429.
+GEMINI_RECIPE_MODEL=gemini-helium,gemini-3.6-flash
+GEMINI_RECEIPT_MODEL=gemini-3.6-flash,gemini-3.5-flash-lite
+GEMINI_RECIPE_THINKING=medium
+GEMINI_RECEIPT_THINKING=low
+# Le repli des deux tâches quand leur liste est vide.
 GEMINI_MODEL=gemini-3.6-flash,gemini-3.5-flash-lite
 ```
+
+Une valeur définie chez l'hébergeur (variable d'environnement, sur Render par
+exemple) l'emporte toujours sur `backend/.env` et `backend/.env.local` : c'est là
+que se règle la production, sans reconstruire l'image.
+
+**Le temps de réponse.** Deux réglages, en secondes, bornent la chaîne.
+`MODEL_ATTEMPT_TIMEOUT` est le délai d'une tentative ; `MODEL_CHAIN_BUDGET` est le
+budget total d'une demande de recettes ou d'une lecture de ticket. Une tentative
+n'est lancée que si elle peut finir dans le budget restant : sinon la chaîne
+s'arrête sans l'essayer. Le 503 qui en résulte distingue le quota de la
+saturation par le message de la dernière tentative, ajoute « Le temps de réponse
+est écoulé avant l'option de secours suivante. » quand c'est le budget qui a
+arrêté la chaîne, et renvoie aux recettes enregistrées.
+
+Les valeurs par défaut viennent des latences mesurées par le contrôle de chaîne
+du 19/12/2026 : recettes à effort `medium` en 21,1 s (`gemini-helium`) et 30,6 s
+(`gemini-3.6-flash`), tickets à effort `low` en 8,1 s (`gemini-3.5-flash-lite`).
+45 s par tentative, c'est environ 1,5 fois la plus lente réponse mesurée
+(45 / 30,6 ≈ 1,47) ; 90 s au total, c'est deux tentatives complètes, soit les deux
+modèles de chaque chaîne par défaut. Ces 90 s laissent 30 s de marge sous les
+120 s de `max_execution_time` (`backend/docker/php.ini`) et sous le délai de 120 s
+du client mobile : l'incident du 19/12/2026 (trois modèles, 90 s de silence,
+requête tuée à 120 s par PHP au lieu du 503) ne peut plus se produire, la chaîne
+s'arrête alors en 503 vers 46 s.
+
+```dotenv
+MODEL_ATTEMPT_TIMEOUT=45
+MODEL_CHAIN_BUDGET=90
+```
+
+Limite de Claude : la chaîne ne lance une tentative Claude que si elle peut finir
+dans le budget, mais le SDK n'applique aucun délai à l'appel lui-même. Claude
+est éteint par défaut. Enfin, `app:model-chain:check` applique le délai par
+tentative mais pas le budget total.
 
 C'est ce qui rend le secours gratuit possible : le palier gratuit de Gemini
 compte ses quotas **par projet et par modèle** — le corps du 429 le dit lui-même
@@ -756,15 +813,23 @@ Pour ajouter Claude en dernier recours, une fois les modèles gratuits épuisés
 ```dotenv
 RECIPE_PROVIDER=gemini,claude
 ANTHROPIC_API_KEY=sk-ant-...
+ANTHROPIC_MODEL=claude-opus-5-5
 ```
+
+Le modèle de Claude se règle par `ANTHROPIC_MODEL` (valeur par défaut :
+`claude-opus-5-5`). Claude reste éteint, donc gratuit, tant que
+`ANTHROPIC_API_KEY` est vide.
 
 Un fournisseur sans clé est simplement retiré de la liste : nommer Claude sans
 renseigner sa clé ne déclenche donc aucun appel payant, et ne casse rien.
 
-Ce qui **n'est pas** rejoué ailleurs : une clé invalide (401, 403) et un modèle
-inexistant (400). Les rejouer sur chaque tentative ne ferait que retarder le seul
-message qui aide à corriger. Une faute de frappe dans un modèle de secours se
-voit donc, au lieu d'être absorbée en silence.
+Un modèle inconnu ou retiré par Google (404, ou 400 « not found ») fait passer
+au modèle suivant, comme une saturation (429), une panne (5xx) ou un délai
+dépassé : la chaîne survit au retrait d'un modèle, et le journal comme le
+contrôle de chaîne le nomment (« modèle inconnu »). Ce qui **n'est pas** rejoué
+ailleurs : une clé invalide (401, 403) et une requête refusée pour sa forme
+(autre 400). Les rejouer sur chaque tentative ne ferait que retarder le seul
+message qui aide à corriger.
 
 Quand tout est épuisé, l'API répond **503** (et non le 422 des erreurs de saisie)
 avec un message qui distingue le quota du jour — il repart à minuit, heure du
@@ -774,6 +839,71 @@ L'appel au modèle est isolé derrière `RecipeGeneratorInterface` : la logique
 métier — inventaire structuré, consignes, validation de la proposition de
 consommation — est identique quel que soit le fournisseur. En ajouter un
 troisième revient à écrire une classe.
+
+#### Contrôle de chaîne
+
+Google renomme, retire et sature ses modèles sans prévenir. Une commande essaie
+chaque tentative de chaque chaîne, dans l'ordre, sur un cas d'essai fixe (une
+demande de recettes, une photo de ticket) et dit laquelle répond :
+
+```bash
+cd backend
+php bin/console app:model-chain:check                  # les deux chaînes
+php bin/console app:model-chain:check --task=recipes   # ou --task=receipts
+```
+
+Elle lit la même configuration que l'API : lancée chez l'hébergeur, elle
+contrôle les valeurs de production. Elle affiche un tableau par tâche :
+
+- **Rang**, **Fournisseur**, **Modèle** et **Réflexion** : la tentative essayée et
+  son niveau de réflexion ;
+- **Résultat** : `a répondu`, `refusé`, ou `non appelé` quand la clé du
+  fournisseur manque ;
+- **Durée (s)** : le temps de la réponse ou de l'échec ;
+- **Schéma** : `conforme` si la réponse respecte le schéma JSON imposé, sinon la
+  première erreur ;
+- **Cause** : quota, modèle inconnu, paramètre refusé (niveau de réflexion ignoré),
+  délai dépassé, clé refusée, indisponible, réponse inexploitable ou requête
+  refusée, avec le détail HTTP.
+
+Codes de sortie : **0** quand chaque modèle appelé a répondu conforme, **1** quand
+au moins un a échoué ou répondu hors schéma (ou qu'aucun n'a été appelé), **2**
+quand `--task` ne vaut ni `recipes` ni `receipts`.
+
+Son coût : une requête par modèle et par tâche à chaque lancement, erreurs
+comprises dans le quota gratuit (environ 20 requêtes par jour et 5 par minute
+pour les plus gros modèles). Elle se lance après un changement de liste ou une
+annonce de Google, pas en boucle.
+
+Relevé du contrôle de chaîne du 19/12/2026, lancé une fois sur les chaînes
+candidates (recettes : `gemini-4-hydrogen,gemini-helium,gemini-3.8-flash,gemini-3.6-flash` ;
+tickets : `gemini-4-hydrogen,gemini-3.6-flash,gemini-3.5-flash-lite`), niveaux
+`medium` pour les recettes et `low` pour les tickets, fournisseurs réduits à
+`gemini` et `ANTHROPIC_API_KEY` vide — aucune tentative Claude :
+
+| Tâche | Modèle | Résultat | Durée (s) | Schéma | Cause |
+| --- | --- | --- | --- | --- | --- |
+| Recettes | `gemini-4-hydrogen` | refusé | 13,2 | — | indisponible — HTTP 503 : gemini-4-hydrogen is currently experiencing high demand, spikes in demand are usually temporary. Please try again later. |
+| Recettes | `gemini-helium` | a répondu | 21,1 | conforme | — |
+| Recettes | `gemini-3.8-flash` | refusé | 2,1 | — | indisponible — HTTP 503 : gemini-3.8-flash is currently experiencing high demand, spikes in demand are usually temporary. Please try again later. |
+| Recettes | `gemini-3.6-flash` | a répondu | 30,6 | conforme | — |
+| Tickets | `gemini-4-hydrogen` | refusé | 0,2 | — | indisponible — HTTP 503 : gemini-4-hydrogen is currently experiencing high demand, spikes in demand are usually temporary. Please try again later. |
+| Tickets | `gemini-3.6-flash` | refusé | 0,9 | — | indisponible — HTTP 503 : gemini-3.6-flash is currently experiencing high demand, spikes in demand are usually temporary. Please try again later. |
+| Tickets | `gemini-3.5-flash-lite` | a répondu | 8,1 | conforme | — |
+
+Pour les recettes, un modèle n'est gardé dans la chaîne par défaut que s'il a
+répondu conforme : un 503 de forte demande ne prouve rien, ni pour ni contre.
+D'où `gemini-helium,gemini-3.6-flash` pour les recettes. Les tickets font
+l'exception décidée le 19/12/2026 : `gemini-3.6-flash,gemini-3.5-flash-lite`
+pour les tickets, car `gemini-3.6-flash` lit les tickets en production depuis
+des semaines et a répondu conforme au schéma le 19/12/2026 sur les recettes ;
+son 503 « forte demande » ci-dessus était une saturation passagère, refusée en
+0,9 s, donc sans coût pour l'utilisateur, et `gemini-3.5-flash-lite` prend le
+relais. `gemini-4-hydrogen` et `gemini-3.8-flash` restent hors des chaînes par
+défaut ; un modèle écarté revient dès qu'un contrôle le montre conforme. Les recettes restent à `medium` : le plus lent a répondu en 30,6 s,
+loin du délai de 45 s par tentative. `high` n'a jamais été mesuré : pour l'essayer,
+`GEMINI_RECIPE_THINKING=high` puis `php bin/console app:model-chain:check
+--task=recipes`, soit une requête par modèle de recettes.
 
 ### Application mobile
 
@@ -858,6 +988,13 @@ Quelle que soit la plateforme, la marche à suivre est la même :
 | `TRUSTED_PROXIES` | `REMOTE_ADDR` — sans quoi la limitation de débit compte tous les visiteurs comme un seul : création de foyer (5 par heure), mais aussi suggestions de recettes (30 par heure) et lecture de tickets (10 par heure), plafonnées par adresse en plus du foyer |
 | `CORS_ALLOW_ORIGIN` | `^$` : l'application mobile n'est pas un navigateur, aucune origine n'a à être autorisée |
 | `GEMINI_API_KEY` | la clé du générateur de recettes — **sans elle, tout fonctionne sauf l'onglet Cuisiner** |
+| `GEMINI_RECIPE_MODEL` | `gemini-helium,gemini-3.6-flash` — les modèles des recettes, dans l'ordre ; vide = `GEMINI_MODEL` |
+| `GEMINI_RECEIPT_MODEL` | `gemini-3.6-flash,gemini-3.5-flash-lite` — les modèles de la lecture des tickets, dans l'ordre ; vide = `GEMINI_MODEL` |
+| `GEMINI_RECIPE_THINKING` | `medium` — le niveau de réflexion des recettes |
+| `GEMINI_RECEIPT_THINKING` | `low` — le niveau de réflexion des tickets |
+| `MODEL_ATTEMPT_TIMEOUT` | `45` — le délai d'une tentative, en secondes ; facultative (défaut de `backend/.env`) |
+| `MODEL_CHAIN_BUDGET` | `90` — le budget total d'une demande de recettes ou d'un ticket, en secondes ; facultative (défaut de `backend/.env`) |
+| `ANTHROPIC_MODEL` | facultative (défaut `claude-opus-5-5`) : le modèle du secours payant ; Claude reste éteint tant qu'`ANTHROPIC_API_KEY` n'est pas définie |
 | `PORT` | imposé par la plateforme, repli `8080` |
 
 Une variable oubliée ne se voyait auparavant pas au déploiement : `GET /api/health`

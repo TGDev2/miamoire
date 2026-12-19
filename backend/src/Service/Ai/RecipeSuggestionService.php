@@ -13,10 +13,12 @@ use App\Enum\Season;
 use App\Exception\StockException;
 use App\Service\Ai\Generator\RecipeGeneratorFactory;
 use App\Service\Ai\Import\RecipeImportFormat;
+use App\Service\Ai\Safety\DietaryGuard;
 use App\Service\Ai\Safety\DietaryGuardFactory;
 use App\Service\Ai\Safety\RecipeSafetyFilter;
 use App\Service\Inventory\InventoryAggregator;
 use App\Service\Inventory\InventoryLine;
+use App\Service\TextNormalizer;
 use App\Service\UnitConverter;
 use Doctrine\ORM\EntityManagerInterface;
 
@@ -72,11 +74,8 @@ class RecipeSuggestionService
         ] = $this->prepare($household, $request);
         $inventoryPayload = $payload['inventory'];
 
-        $raw = $generator->generate(
-            $systemPrompt."\nRéponds uniquement par le JSON demandé, sans texte d'introduction ni bloc de code.",
-            json_encode($payload, \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_UNICODE),
-            RecipeSchema::definition(),
-        );
+        ['systemPrompt' => $sent, 'userPayload' => $message] = self::modelRequest($systemPrompt, $payload);
+        $raw = $generator->generate($sent, $message, RecipeSchema::definition());
 
         try {
             /** @var array{recipes?: list<array<string, mixed>>} $decoded */
@@ -150,6 +149,38 @@ class RecipeSuggestionService
             'requiredIngredient' => null !== $required ? self::priorityResponse($required) : null,
             'desiredIngredients' => array_map(self::priorityResponse(...), $desired),
             'provider' => $generator->label(),
+        ];
+    }
+
+    /**
+     * What the model would receive for a given stock, with no household and no
+     * database: the instruction and the message, exactly as `suggest()` sends
+     * them, for a guard with no exclusion, no required or desired ingredient and
+     * no anti-repetition history. The chain check sends this to every model.
+     *
+     * @param list<InventoryLine> $inventory
+     *
+     * @return array{systemPrompt: string, userPayload: string}
+     */
+    public function requestForStock(array $inventory, RecipeRequest $request): array
+    {
+        $assembled = $this->assemble($inventory, new DietaryGuard(new TextNormalizer(), []), $request, []);
+
+        return self::modelRequest($assembled['systemPrompt'], $assembled['payload']);
+    }
+
+    /**
+     * The one place that adds the answer-format suffix and encodes the message.
+     *
+     * @param array<string, mixed> $payload
+     *
+     * @return array{systemPrompt: string, userPayload: string}
+     */
+    private static function modelRequest(string $systemPrompt, array $payload): array
+    {
+        return [
+            'systemPrompt' => $systemPrompt."\nRéponds uniquement par le JSON demandé, sans texte d'introduction ni bloc de code.",
+            'userPayload' => json_encode($payload, \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_UNICODE),
         ];
     }
 
@@ -389,6 +420,26 @@ class RecipeSuggestionService
                 : 'Aucun aliment de votre inventaire ne respecte les exclusions du foyer.');
         }
 
+        return ['guard' => $guard, 'inventory' => $inventory]
+            + $this->assemble($inventory, $guard, $request, $household->getRecentRecipeSuggestions());
+    }
+
+    /**
+     * The part of `prepare()` that needs no database: priorities, season,
+     * message and instruction, from an inventory already read.
+     *
+     * @param list<InventoryLine> $inventory
+     * @param list<string>        $recentNames
+     *
+     * @return array{
+     *     required: ?ResolvedPriority,
+     *     desired: list<ResolvedPriority>,
+     *     payload: array<string, mixed>,
+     *     systemPrompt: string,
+     * }
+     */
+    private function assemble(array $inventory, DietaryGuard $guard, RecipeRequest $request, array $recentNames): array
+    {
         ['required' => $required, 'desired' => $desired] = $this->resolvePriorities($inventory, $request->priorities);
 
         // Le seul endroit où l'heure est lue : le reste du service la reçoit, ce
@@ -421,8 +472,6 @@ class RecipeSuggestionService
         ];
 
         return [
-            'guard' => $guard,
-            'inventory' => $inventory,
             'required' => $required,
             'desired' => $desired,
             'payload' => $payload,
@@ -430,7 +479,7 @@ class RecipeSuggestionService
                 $guard->exclusions(),
                 $required,
                 $desired,
-                $household->getRecentRecipeSuggestions(),
+                $recentNames,
                 $season,
                 $request->equipment,
                 $request->foodGroups,

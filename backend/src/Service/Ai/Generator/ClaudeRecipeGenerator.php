@@ -15,7 +15,6 @@ use Psr\Log\LoggerInterface;
 /** Claude (payant) — meilleure qualité de propositions, à activer via RECIPE_PROVIDER=claude. */
 class ClaudeRecipeGenerator implements RecipeGeneratorInterface
 {
-    private const MODEL = 'claude-opus-5';
     private const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 
     public function __construct(
@@ -23,12 +22,19 @@ class ClaudeRecipeGenerator implements RecipeGeneratorInterface
         private readonly LoggerInterface $logger,
         private readonly string $effort,
         private readonly string $apiKey,
+        private readonly string $anthropicModel = '',
     ) {
     }
 
     public function isConfigured(): bool
     {
-        return '' !== trim($this->apiKey);
+        return '' !== trim($this->apiKey) && '' !== $this->model();
+    }
+
+    /** Le modèle du secours, réglé par ANTHROPIC_MODEL. */
+    public function model(): string
+    {
+        return trim($this->anthropicModel);
     }
 
     public function label(): string
@@ -38,7 +44,7 @@ class ClaudeRecipeGenerator implements RecipeGeneratorInterface
 
     public function configurationHint(): string
     {
-        return 'ANTHROPIC_API_KEY';
+        return '' === trim($this->apiKey) ? 'ANTHROPIC_API_KEY' : 'ANTHROPIC_MODEL';
     }
 
     public function generate(string $systemPrompt, string $userPayload, array $schema, array $images = []): string
@@ -62,7 +68,7 @@ class ClaudeRecipeGenerator implements RecipeGeneratorInterface
             ];
 
         $arguments = [
-            'model' => self::MODEL,
+            'model' => $this->model(),
             'maxTokens' => 16000,
             'system' => [[
                 'type' => 'text',

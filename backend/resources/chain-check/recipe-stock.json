@@ -1,0 +1,14 @@
+{
+  "items": [
+    { "key": "tomate", "label": "Tomates", "name": "Tomates", "quantity": 600, "unit": "g", "expiresInDays": 2, "perishable": true },
+    { "key": "oeuf", "label": "Œufs", "name": "Œufs", "quantity": 6, "unit": "piece", "expiresInDays": 12, "perishable": true },
+    { "key": "riz", "label": "Riz basmati", "name": "Riz", "quantity": 1, "unit": "kg", "expiresInDays": null, "perishable": false },
+    { "key": "lait-demi-ecreme", "label": "Lait demi-écrémé", "name": "Lait", "quantity": 1, "unit": "l", "expiresInDays": 3, "perishable": true },
+    { "key": "courgette", "label": "Courgettes", "name": "Courgettes", "quantity": 3, "unit": "piece", "expiresInDays": 1, "perishable": true },
+    { "key": "pates", "label": "Pâtes (coquillettes)", "name": "Pâtes", "quantity": 500, "unit": "g", "expiresInDays": null, "perishable": false },
+    { "key": "pois-chiches", "label": "Pois chiches (en conserve)", "name": "Pois chiches", "quantity": 400, "unit": "g", "expiresInDays": null, "perishable": false },
+    { "key": "yaourt-nature", "label": "Yaourts nature", "name": "Yaourts nature", "quantity": 4, "unit": "piece", "expiresInDays": 9, "perishable": true },
+    { "key": "pomme-de-terre", "label": "Pommes de terre", "name": "Pommes de terre", "quantity": 1.5, "unit": "kg", "expiresInDays": 20, "perishable": false },
+    { "key": "gruyere-rape", "label": "Gruyère râpé", "name": "Gruyère râpé", "quantity": 200, "unit": "g", "expiresInDays": 15, "perishable": true }
+  ]
+}

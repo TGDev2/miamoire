@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Service\Ai\Generator;
 
-use App\Exception\StockException;
 use Psr\Log\LoggerInterface;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
+use Symfony\Contracts\HttpClient\Exception\TimeoutExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 /**
@@ -19,17 +19,44 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  * valeur se comporte comme avant ; plusieurs deviennent autant de tentatives,
  * assemblées par `RecipeGeneratorFactory` et parcourues par
  * `FallbackRecipeGenerator`. Chaque instance, elle, n'interroge qu'un modèle.
+ *
+ * Chaque tâche (`GenerationTask`) peut avoir sa propre liste
+ * (`GEMINI_RECIPE_MODEL`, `GEMINI_RECEIPT_MODEL`) et son niveau de réflexion
+ * (`GEMINI_RECIPE_THINKING`, `GEMINI_RECEIPT_THINKING`). Une liste de tâche vide
+ * retombe sur `GEMINI_MODEL` ; un niveau vide n'envoie rien, le modèle garde
+ * alors son réglage par défaut.
  */
 class GeminiRecipeGenerator implements RecipeGeneratorInterface
 {
     private const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+
+    /** `generation_config.thinking_level` de l'Interactions API, en minuscules. */
+    private const THINKING_LEVELS = ['minimal', 'low', 'medium', 'high', 'xhigh'];
+
+    /** Le niveau envoyé par generate() ; null : aucun, le modèle garde son défaut. */
+    private ?string $thinkingLevel = null;
+
+    private bool $thinkingLevelRefused = false;
+
+    /** Le délai d'une tentative, partagé par ses requêtes (la rejouée comprise). */
+    private readonly ModelTimeBudget $timeBudget;
+
+    private readonly ChainClock $clock;
 
     public function __construct(
         private readonly HttpClientInterface $httpClient,
         private readonly LoggerInterface $logger,
         private readonly string $apiKey,
         private readonly string $model,
+        private readonly string $recipeModel = '',
+        private readonly string $receiptModel = '',
+        private readonly string $recipeThinking = '',
+        private readonly string $receiptThinking = '',
+        ?ModelTimeBudget $timeBudget = null,
+        ?ChainClock $clock = null,
     ) {
+        $this->timeBudget = $timeBudget ?? new ModelTimeBudget();
+        $this->clock = $clock ?? new SystemChainClock();
     }
 
     public function isConfigured(): bool
@@ -48,30 +75,106 @@ class GeminiRecipeGenerator implements RecipeGeneratorInterface
     }
 
     /**
-     * Les modèles déclarés, dans l'ordre : le premier est le principal.
+     * Les modèles déclarés pour la tâche, dans l'ordre : le premier est le
+     * principal. Une liste de tâche vide retombe sur GEMINI_MODEL.
      *
      * @return non-empty-list<string>
      */
-    public function models(): array
+    public function models(GenerationTask $task = GenerationTask::Recipes): array
     {
-        $models = array_values(array_filter(
-            array_map(trim(...), explode(',', $this->model)),
-            static fn (string $model): bool => '' !== $model,
-        ));
+        $taskModels = self::parseModels(match ($task) {
+            GenerationTask::Recipes => $this->recipeModel,
+            GenerationTask::Receipts => $this->receiptModel,
+        });
+
+        if ([] !== $taskModels) {
+            return $taskModels;
+        }
+
+        $models = self::parseModels($this->model);
 
         // Une valeur vide reste envoyée telle quelle : Gemini répond alors un 400
         // qui nomme le problème, ce qu'une liste vide ne saurait pas faire.
         return [] !== $models ? $models : [trim($this->model)];
     }
 
-    /** La même configuration, restreinte à un seul modèle. */
+    /**
+     * Le niveau de réflexion déclaré pour la tâche, normalisé ; null quand il
+     * est vide ou inconnu (une valeur inconnue est signalée, jamais envoyée).
+     */
+    public function thinkingLevel(GenerationTask $task): ?string
+    {
+        [$variable, $value] = match ($task) {
+            GenerationTask::Recipes => ['GEMINI_RECIPE_THINKING', $this->recipeThinking],
+            GenerationTask::Receipts => ['GEMINI_RECEIPT_THINKING', $this->receiptThinking],
+        };
+
+        $level = strtolower(trim($value));
+
+        if ('' === $level) {
+            return null;
+        }
+
+        if (!\in_array($level, self::THINKING_LEVELS, true)) {
+            $this->logger->warning('Niveau de réflexion Gemini inconnu, ignoré', [
+                'variable' => $variable,
+                'value' => $value,
+            ]);
+
+            return null;
+        }
+
+        return $level;
+    }
+
+    /** La même configuration, qui enverra ce niveau de réflexion (null : aucun). */
+    public function withThinkingLevel(?string $level): self
+    {
+        $clone = clone $this;
+        $clone->thinkingLevel = $level;
+        $clone->thinkingLevelRefused = false;
+
+        return $clone;
+    }
+
+    /** Le niveau de réflexion que generate() enverra, choisi par withThinkingLevel() ; null : aucun. */
+    public function selectedThinkingLevel(): ?string
+    {
+        return $this->thinkingLevel;
+    }
+
+    /** Vrai si le dernier generate() a dû rejouer sa requête sans niveau de réflexion. */
+    public function thinkingLevelRefused(): bool
+    {
+        return $this->thinkingLevelRefused;
+    }
+
+    /** La même configuration, restreinte à un seul modèle, quelle que soit la tâche. */
     public function withModel(string $model): self
     {
-        return new self($this->httpClient, $this->logger, $this->apiKey, $model);
+        $narrowed = new self(
+            $this->httpClient,
+            $this->logger,
+            $this->apiKey,
+            $model,
+            '',
+            '',
+            $this->recipeThinking,
+            $this->receiptThinking,
+            $this->timeBudget,
+            $this->clock,
+        );
+        $narrowed->thinkingLevel = $this->thinkingLevel;
+
+        return $narrowed;
     }
 
     public function generate(string $systemPrompt, string $userPayload, array $schema, array $images = []): string
     {
+        $this->thinkingLevelRefused = false;
+        // Une seule échéance pour toute la tentative : la requête rejouée sans
+        // niveau de réflexion n'a que le temps qui reste.
+        $deadline = $this->clock->now() + $this->timeBudget->attemptSeconds();
         $model = $this->models()[0];
 
         // A bare string stays a bare string; photos turn the input into parts,
@@ -91,69 +194,102 @@ class GeminiRecipeGenerator implements RecipeGeneratorInterface
                 ),
             ];
 
-        try {
-            $response = $this->httpClient->request('POST', self::ENDPOINT, [
-                'headers' => [
-                    'x-goog-api-key' => $this->apiKey,
-                    'Content-Type' => 'application/json',
-                ],
-                'json' => [
-                    'model' => $model,
-                    'system_instruction' => $systemPrompt,
-                    'input' => $input,
-                    'response_format' => [
-                        'type' => 'text',
-                        'mime_type' => 'application/json',
-                        'schema' => $schema,
-                    ],
-                ],
-                'timeout' => 90,
-            ]);
+        $body = [
+            'model' => $model,
+            'system_instruction' => $systemPrompt,
+            'input' => $input,
+            'response_format' => [
+                'type' => 'text',
+                'mime_type' => 'application/json',
+                'schema' => $schema,
+            ],
+        ];
 
-            $status = $response->getStatusCode();
-            /** @var array<string, mixed> $payload */
-            $payload = $response->toArray(false);
-        } catch (ExceptionInterface $exception) {
-            $this->logger->error('Appel Gemini impossible', [
+        // Certains modèles n'ont pas de réflexion réglable : sans niveau choisi,
+        // le paramètre n'est pas envoyé du tout.
+        if (null !== $this->thinkingLevel) {
+            $body['generation_config'] = ['thinking_level' => $this->thinkingLevel];
+        }
+
+        [$status, $payload] = $this->send($body, $deadline);
+
+        // Un niveau que ce modèle ne prend pas en charge « provoque une erreur » :
+        // on rejoue une fois la même requête sans lui plutôt que de perdre un
+        // modèle qui sait répondre.
+        if (400 === $status && null !== $this->thinkingLevel) {
+            $this->logger->warning('Niveau de réflexion refusé par Gemini', [
                 'model' => $model,
-                'error' => $exception->getMessage(),
+                'thinking_level' => $this->thinkingLevel,
             ]);
+            $this->thinkingLevelRefused = true;
 
-            // Injoignable n'est pas refusé : un autre modèle, ou un autre
-            // fournisseur, peut très bien répondre.
-            throw new RecipeGeneratorUnavailableException(
-                'Le service de recettes est injoignable. Vérifiez votre connexion et réessayez.',
-            );
+            unset($body['generation_config']);
+            [$status, $payload] = $this->send($body, $deadline);
         }
 
         if ($status >= 400) {
-            $message = $payload['error']['message'] ?? 'erreur inconnue';
+            $error = is_array($payload['error'] ?? null) ? $payload['error'] : [];
+            $message = is_string($error['message'] ?? null) ? $error['message'] : 'erreur inconnue';
+            $errorStatus = is_string($error['status'] ?? null) ? $error['status'] : '';
+            $detail = sprintf(
+                'HTTP %d%s : %s',
+                $status,
+                '' !== $errorStatus ? ' '.$errorStatus : '',
+                mb_substr($message, 0, 200),
+            );
+
             $this->logger->error('Gemini a refusé la requête', [
                 'model' => $model,
                 'status' => $status,
                 'body' => $payload,
             ]);
 
-            // 429 et 5xx disent « pas ici, pas maintenant » : la chaîne continue.
-            // 400, 401 et 403 disent « pas comme ça » : les rejouer ailleurs ne
+            $unknownModel = 404 === $status
+                || 'NOT_FOUND' === $errorStatus
+                || (400 === $status && false !== stripos($message, 'not found'));
+
+            if ($unknownModel && 429 !== $status) {
+                $this->logger->warning('Modèle Gemini inconnu ou retiré', ['model' => $model]);
+            }
+
+            // 429, 5xx et un modèle inconnu ou retiré disent « pas ici, pas
+            // maintenant » : la chaîne continue, un autre modèle peut répondre.
+            // Les autres 4xx disent « pas comme ça » : les rejouer ailleurs ne
             // ferait que retarder le seul message qui aide.
             throw match (true) {
-                429 === $status => new RecipeGeneratorUnavailableException($this->quotaMessage($payload)),
-                $status >= 500 => new RecipeGeneratorUnavailableException(sprintf(
-                    'Gemini est momentanément indisponible (%d).',
-                    $status,
-                )),
-                400 === $status => new StockException(
-                    'Requête refusée par Gemini. Vérifiez que GEMINI_MODEL désigne un modèle existant.',
+                429 === $status => new RecipeGeneratorUnavailableException(
+                    $this->quotaMessage($payload),
+                    ModelFailure::Quota,
+                    $detail,
                 ),
-                401 === $status, 403 === $status => new StockException(
+                $unknownModel => new RecipeGeneratorUnavailableException(
+                    sprintf(
+                        'Le modèle Gemini « %s » est inconnu ou retiré. Vérifiez GEMINI_MODEL, GEMINI_RECIPE_MODEL et GEMINI_RECEIPT_MODEL.',
+                        $model,
+                    ),
+                    ModelFailure::UnknownModel,
+                    $detail,
+                ),
+                $status >= 500 => new RecipeGeneratorUnavailableException(
+                    sprintf('Gemini est momentanément indisponible (%d).', $status),
+                    ModelFailure::Unavailable,
+                    $detail,
+                ),
+                400 === $status => new RecipeGeneratorRejectedException(
+                    'Requête refusée par Gemini. Vérifiez que GEMINI_MODEL, GEMINI_RECIPE_MODEL et GEMINI_RECEIPT_MODEL désignent des modèles existants.',
+                    ModelFailure::Rejected,
+                    $detail,
+                ),
+                401 === $status, 403 === $status => new RecipeGeneratorRejectedException(
                     'Clé GEMINI_API_KEY invalide ou sans accès à ce modèle.',
+                    ModelFailure::InvalidKey,
+                    $detail,
                 ),
-                default => new StockException(sprintf(
-                    'Le générateur de recettes a échoué (%d) : %s',
-                    $status,
-                    $message,
-                )),
+                default => new RecipeGeneratorRejectedException(
+                    sprintf('Le générateur de recettes a échoué (%d) : %s', $status, $message),
+                    ModelFailure::Rejected,
+                    $detail,
+                ),
             };
         }
 
@@ -166,10 +302,83 @@ class GeminiRecipeGenerator implements RecipeGeneratorInterface
                 'body' => $payload,
             ]);
 
-            throw new StockException('Réponse inexploitable du générateur de recettes.');
+            throw new RecipeGeneratorRejectedException(
+                'Réponse inexploitable du générateur de recettes.',
+                ModelFailure::Unreadable,
+                sprintf('HTTP %d : aucun texte dans la réponse', $status),
+            );
         }
 
         return $text;
+    }
+
+    /**
+     * Un appel à l'Interactions API.
+     *
+     * `timeout` seul est un délai d'inactivité : un modèle qui égrène sa
+     * réponse le repousserait sans fin. `max_duration` borne la durée totale.
+     *
+     * @param array<string, mixed> $body
+     *
+     * @return array{int, array<string, mixed>} le statut et la charge utile
+     */
+    private function send(array $body, float $deadline): array
+    {
+        $left = $deadline - $this->clock->now();
+
+        // Plus de temps : aucune requête ne part, c'est un délai dépassé.
+        if ($left <= 1e-6) {
+            throw new RecipeGeneratorUnavailableException(
+                'Le service de recettes est injoignable. Vérifiez votre connexion et réessayez.',
+                ModelFailure::Timeout,
+                sprintf('délai de la tentative écoulé (%s s)', $this->timeBudget->attemptSeconds()),
+            );
+        }
+
+        try {
+            $response = $this->httpClient->request('POST', self::ENDPOINT, [
+                'headers' => [
+                    'x-goog-api-key' => $this->apiKey,
+                    'Content-Type' => 'application/json',
+                ],
+                'json' => $body,
+                'timeout' => $left,
+                'max_duration' => $left,
+            ]);
+
+            $status = $response->getStatusCode();
+            /** @var array<string, mixed> $payload */
+            $payload = $response->toArray(false);
+        } catch (ExceptionInterface $exception) {
+            $this->logger->error('Appel Gemini impossible', [
+                'model' => $body['model'] ?? null,
+                'error' => $exception->getMessage(),
+            ]);
+
+            // Injoignable n'est pas refusé : un autre modèle, ou un autre
+            // fournisseur, peut très bien répondre.
+            throw new RecipeGeneratorUnavailableException(
+                'Le service de recettes est injoignable. Vérifiez votre connexion et réessayez.',
+                $exception instanceof TimeoutExceptionInterface ? ModelFailure::Timeout : ModelFailure::Unavailable,
+                mb_substr($exception->getMessage(), 0, 200),
+                $exception,
+            );
+        }
+
+        return [$status, $payload];
+    }
+
+    /**
+     * Une liste séparée par des virgules, blancs et éléments vides retirés.
+     *
+     * @return list<string>
+     */
+    private static function parseModels(string $value): array
+    {
+        return array_values(array_filter(
+            array_map(trim(...), explode(',', $value)),
+            static fn (string $model): bool => '' !== $model,
+        ));
     }
 
     /**

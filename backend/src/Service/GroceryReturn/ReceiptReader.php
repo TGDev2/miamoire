@@ -10,6 +10,7 @@ use App\Enum\Unit;
 use App\Exception\StockException;
 use App\Repository\ReceiptAliasRepository;
 use App\Repository\ReceiptCaptureRepository;
+use App\Service\Ai\Generator\GenerationTask;
 use App\Service\Ai\Generator\RecipeGeneratorFactory;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
@@ -43,8 +44,6 @@ final class ReceiptReader
         private readonly GroceryReturnResolver $resolver,
         private readonly EntityManagerInterface $entityManager,
         private readonly LoggerInterface $logger,
-        /** A provider chain for the receipts only (`RECEIPT_PROVIDER`); empty = the recipes' chain. */
-        private readonly string $receiptProvider = '',
     ) {
     }
 
@@ -59,14 +58,14 @@ final class ReceiptReader
             throw new StockException(sprintf('Au plus %d photos par ticket.', self::MAX_IMAGES));
         }
 
-        $generator = '' !== trim($this->receiptProvider)
-            ? $this->generators->forProvider($this->receiptProvider)
-            : $this->generators->create();
+        // The receipts' own chain: RECEIPT_PROVIDER (empty = the recipes'
+        // providers) with the receipts' Gemini models and thinking level.
+        $generator = $this->generators->forTask(GenerationTask::Receipts);
         $count = count($images);
 
         $raw = $generator->generate(
             self::systemPrompt(),
-            sprintf(self::USER_TEXT, $count, $count > 1 ? 's' : ''),
+            self::userText($count),
             ReceiptSchema::definition(),
             $images,
         );
@@ -245,7 +244,13 @@ final class ReceiptReader
         return false !== $date ? $date : null;
     }
 
-    private static function systemPrompt(): string
+    /** The message sent with the photos; public so the chain check sends the same one. */
+    public static function userText(int $count): string
+    {
+        return sprintf(self::USER_TEXT, $count, $count > 1 ? 's' : '');
+    }
+
+    public static function systemPrompt(): string
     {
         return <<<'TXT'
             Tu lis la photo d'un ticket de caisse d'un magasin alimentaire français et tu en transcris les lignes d'articles.

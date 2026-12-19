@@ -14,9 +14,23 @@ use Psr\Log\LoggerInterface;
  * Un modèle épuisé n'épuise donc pas le suivant : le secours ne coûte rien, il
  * suffisait de le brancher.
  *
- * La chaîne n'avance que sur `RecipeGeneratorUnavailableException`. Une clé
- * invalide ou un modèle inexistant arrête tout, et c'est voulu : les rejouer
- * ailleurs ne ferait que retarder le seul message qui aide l'utilisateur.
+ * La chaîne n'avance que sur `RecipeGeneratorUnavailableException`, dont un
+ * modèle inconnu ou retiré fait partie : un retrait sans préavis ne doit pas
+ * couper l'onglet Cuisiner. Une clé invalide ou une requête refusée arrête
+ * tout, et c'est voulu : les rejouer ailleurs ne ferait que retarder le seul
+ * message qui aide l'utilisateur.
+ *
+ * La chaîne a un budget de temps total (`ModelTimeBudget::chainSeconds()`).
+ * La première tentative part toujours ; une suivante ne part que si elle peut
+ * finir dans le budget : temps écoulé + `attemptSeconds()` ≤ `chainSeconds()`.
+ * Chaque tentative Gemini étant bornée à `attemptSeconds()`, la chaîne rend la
+ * main en au plus `chainSeconds()` (90 s par défaut), sous les 120 s du serveur
+ * et du client mobile — l'incident du 19/12/2026 finissait en erreur fatale.
+ *
+ * Limite : Claude suit la même règle de départ, mais la durée d'un appel Claude
+ * n'est pas bornée par le code — le SDK Anthropic n'applique aucun délai à un
+ * appel (`RequestOptions`, « advisory only »). La garantie de durée ne vaut
+ * donc que pour Gemini ; Claude est éteint par défaut.
  */
 class FallbackRecipeGenerator implements RecipeGeneratorInterface
 {
@@ -24,11 +38,23 @@ class FallbackRecipeGenerator implements RecipeGeneratorInterface
     // est déjà sur l'écran « Cuisiner », autant la nommer.
     private const SAVED_RECIPES_HINT = 'Vos recettes enregistrées restent accessibles depuis l\'onglet Cuisiner.';
 
+    // Les arrondis des flottants ne doivent pas refuser une tentative qui
+    // tombe pile sur le budget (45 + 45 = 90).
+    private const EPSILON = 1e-6;
+
+    private readonly ModelTimeBudget $timeBudget;
+
+    private readonly ChainClock $clock;
+
     /** @param non-empty-list<RecipeGeneratorInterface> $generators */
     public function __construct(
         private readonly array $generators,
         private readonly LoggerInterface $logger,
+        ?ModelTimeBudget $timeBudget = null,
+        ?ChainClock $clock = null,
     ) {
+        $this->timeBudget = $timeBudget ?? new ModelTimeBudget();
+        $this->clock = $clock ?? new SystemChainClock();
     }
 
     public function isConfigured(): bool
@@ -50,8 +76,27 @@ class FallbackRecipeGenerator implements RecipeGeneratorInterface
     {
         $attempts = \count($this->generators);
         $last = null;
+        $tried = 0;
+        $start = $this->clock->now();
 
         foreach ($this->generators as $index => $generator) {
+            if ($tried > 0) {
+                $elapsed = $this->clock->now() - $start;
+
+                if ($elapsed + $this->timeBudget->attemptSeconds() > $this->timeBudget->chainSeconds() + self::EPSILON) {
+                    $this->logger->warning('Budget de temps de la chaîne épuisé, tentatives suivantes abandonnées', [
+                        'elapsed' => $elapsed,
+                        'budget' => $this->timeBudget->chainSeconds(),
+                        'attempt_timeout' => $this->timeBudget->attemptSeconds(),
+                        'skipped' => $attempts - $tried,
+                    ]);
+
+                    break;
+                }
+            }
+
+            ++$tried;
+
             try {
                 return $generator->generate($systemPrompt, $userPayload, $schema, $images);
             } catch (RecipeGeneratorUnavailableException $exception) {
@@ -66,7 +111,8 @@ class FallbackRecipeGenerator implements RecipeGeneratorInterface
             }
         }
 
-        $fallbacks = $attempts - 1;
+        $fallbacks = $tried - 1;
+        $skipped = $attempts - $tried;
 
         $summary = match (true) {
             0 === $fallbacks => '',
@@ -74,10 +120,16 @@ class FallbackRecipeGenerator implements RecipeGeneratorInterface
             default => sprintf(' Les %d options de secours ont échoué elles aussi.', $fallbacks),
         };
 
-        // `$last` ne peut pas être nul : la liste est non vide, donc soit une
-        // tentative a rendu un texte, soit elle a levé cette exception.
+        $timeUp = match (true) {
+            0 === $skipped => '',
+            1 === $skipped => ' Le temps de réponse est écoulé avant l\'option de secours suivante.',
+            default => sprintf(' Le temps de réponse est écoulé avant les %d options de secours suivantes.', $skipped),
+        };
+
+        // `$last` ne peut pas être nul : la première tentative part toujours,
+        // donc soit une tentative a rendu un texte, soit elle a levé cette exception.
         throw new RecipeGeneratorUnavailableException(
-            sprintf('%s%s %s', $last?->getMessage(), $summary, self::SAVED_RECIPES_HINT),
+            sprintf('%s%s%s %s', $last?->getMessage(), $summary, $timeUp, self::SAVED_RECIPES_HINT),
             previous: $last,
         );
     }
