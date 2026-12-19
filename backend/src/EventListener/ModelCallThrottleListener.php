@@ -9,7 +9,7 @@ use App\Http\RequestContext;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\HttpKernel\Event\ControllerEvent;
 use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
-use Symfony\Component\RateLimiter\RateLimiterFactory;
+use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
 
 /**
  * Caps the actions marked `#[ModelCall]`: each call spends a free quota or a
@@ -27,8 +27,8 @@ final class ModelCallThrottleListener
 
     public function __construct(
         private readonly RequestContext $context,
-        private readonly RateLimiterFactory $recipeSuggestionLimiter,
-        private readonly RateLimiterFactory $receiptReadingLimiter,
+        private readonly RateLimiterFactoryInterface $recipeSuggestionLimiter,
+        private readonly RateLimiterFactoryInterface $receiptReadingLimiter,
     ) {
     }
 
@@ -50,7 +50,7 @@ final class ModelCallThrottleListener
         }
     }
 
-    private function limiter(string $name): RateLimiterFactory
+    private function limiter(string $name): RateLimiterFactoryInterface
     {
         return match ($name) {
             'recipe_suggestion' => $this->recipeSuggestionLimiter,
