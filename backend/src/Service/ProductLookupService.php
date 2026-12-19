@@ -75,9 +75,14 @@ class ProductLookupService
     /**
      * Ajoute au catalogue partagé une fiche qu'Open Food Facts ne connaît pas.
      *
-     * Un code-barres déjà connu renvoie la fiche existante plutôt que d'en créer
-     * une seconde : la colonne est unique, et deux fiches pour un même produit
-     * scinderaient l'inventaire de tous les foyers qui le scannent.
+     * Un code-barres déjà connu — du cache ou d'Open Food Facts — renvoie cette
+     * fiche, sans le nom, la marque ni la catégorie donnés par l'appelant : le
+     * catalogue est partagé, et une fiche manuelle n'étant jamais rafraîchie,
+     * elle masquerait pour tous les foyers les allergènes déclarés du produit.
+     *
+     * @throws OpenFoodFactsUnavailableException Open Food Facts n'a pas pu dire
+     *                                           s'il connaît ce code : aucune fiche
+     *                                           manuelle n'est figée sur une inconnue
      */
     public function createManual(
         string $name,
@@ -88,7 +93,7 @@ class ProductLookupService
         ?string $barcode = null,
     ): Product {
         if (null !== $barcode && '' !== $barcode) {
-            $existing = $this->products->findOneByBarcode($barcode);
+            $existing = $this->findByBarcode($barcode);
 
             if (null !== $existing) {
                 return $existing;

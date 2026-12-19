@@ -1,4 +1,5 @@
 import { getApiBaseUrl } from './config';
+import { shouldSignOut } from './failures';
 import type {
   ConfirmationResponse,
   ConsumptionLine,
@@ -56,9 +57,11 @@ export function generateOperationKey(): string {
 /**
  * Le statut d'une requête abandonnée par l'utilisateur.
  *
- * Zéro dit déjà « la requête n'a jamais atteint le serveur », et les écrans s'en
- * servent pour conserver leur clé d'opération en vue d'un renvoi. Un abandon
- * volontaire n'est pas cela : il ne sera pas rejoué, et rien ne doit s'afficher.
+ * Zéro dit déjà « aucune réponse lue » : panne de transport ou délai dépassé. Le
+ * serveur a donc peut-être écrit (un délai peut expirer après l'écriture), et les
+ * écrans conservent leur clé d'opération en vue d'un renvoi (`keepsOperationKey`).
+ * Un abandon volontaire n'est pas cela : il ne sera pas rejoué, et rien ne doit
+ * s'afficher.
  */
 export const ABORTED = -1;
 
@@ -76,6 +79,11 @@ export class ApiError extends Error {
     public readonly code: string | null = null,
     /** The whole JSON body of the refusal, for the few callers that need more than a message. */
     public readonly details: Record<string, unknown> | null = null,
+    /**
+     * The body could not be read as JSON (a gateway's HTML page, a captive portal):
+     * the API may have written behind it, whatever `status` says.
+     */
+    public readonly unreadable: boolean = false,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -230,6 +238,9 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
       throw new ApiError(
         `Réponse inattendue du serveur (${response.status}). Vérifiez l'adresse de l'API.`,
         response.status,
+        null,
+        null,
+        true,
       );
     }
   }
@@ -241,7 +252,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
         : `Erreur ${response.status}`;
 
     // Le code n'ouvre plus ce foyer : inutile de le réessayer sur chaque écran.
-    if (response.status === 401 && !anonymous) onUnauthorized?.();
+    if (shouldSignOut(response.status, anonymous)) onUnauthorized?.();
 
     const code =
       payload && typeof payload === 'object' && 'code' in payload

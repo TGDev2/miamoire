@@ -7,9 +7,13 @@ namespace App\Tests\Integration;
 use App\Entity\Household;
 use App\Entity\Member;
 use App\Service\HouseholdAccessKey;
+use App\Service\OpenFoodFacts\OpenFoodFactsClient;
 use Doctrine\ORM\EntityManagerInterface;
+use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -209,6 +213,21 @@ class ApiAuthenticationTest extends WebTestCase
 
     public function testContributingWorksOnceAuthenticated(): void
     {
+        // A contribution first asks Open Food Facts whether it knows the code:
+        // answer "unknown" here rather than reach the real network.
+        static::getContainer()->set(
+            OpenFoodFactsClient::class,
+            new OpenFoodFactsClient(
+                new MockHttpClient(static fn (): MockResponse => new MockResponse(
+                    '{"status":"failure"}',
+                    ['http_code' => 404, 'response_headers' => ['content-type' => 'application/json']],
+                )),
+                new NullLogger(),
+                'https://world.openfoodfacts.org',
+                'Miamoire/test',
+            ),
+        );
+
         $this->client->request(
             'POST',
             '/api/products',

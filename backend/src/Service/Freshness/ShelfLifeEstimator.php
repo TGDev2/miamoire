@@ -8,6 +8,7 @@ use App\Enum\ProductTrait;
 use App\Enum\StorageLocation;
 use App\Service\Food\FoodTermMatcher;
 use App\Service\Food\PreparedDish;
+use App\Service\ProductTraitDetector;
 use App\Service\TextNormalizer;
 
 /**
@@ -129,6 +130,8 @@ class ShelfLifeEstimator
         'saucisson' => ['fridge' => 21, 'pantry' => 14],
         'saucisse' => ['fridge' => 2, 'freezer' => 60],
         'lardon' => ['fridge' => 5, 'freezer' => 30],
+        // Mi-cuit, en bocal : « bocal » en ferait une conserve de deux ans.
+        'foie gras' => ['fridge' => 14],
         'oeuf' => ['fridge' => 28, 'pantry' => 21],
         'lait' => ['fridge' => 5, 'freezer' => 90],
         'yaourt' => ['fridge' => 14],
@@ -314,6 +317,20 @@ class ShelfLifeEstimator
             return ShelfLifeEstimate::fromLocation(self::LOCATION_DAYS['freezer'], $location);
         }
 
+        // Au placard, une conserve désignée sans ambiguïté se garde comme une
+        // conserve, même sous le nom d'un aliment frais. « bocal », « en boîte »
+        // et « séché » ne suffisent pas : œufs en boîte, foie gras mi-cuit en
+        // bocal ou saucisse sèche recevraient des années.
+        if (StorageLocation::Pantry === $location
+            && in_array(ProductTrait::Canned, $traits, true)
+            && $this->namesACan($name, $category)) {
+            return ShelfLifeEstimate::fromTrait(
+                self::TRAIT_DAYS['canned'],
+                mb_strtolower(ProductTrait::Canned->label()),
+                $location,
+            );
+        }
+
         if (null !== $food) {
             return ShelfLifeEstimate::fromFood(
                 $this->daysFor($food['value'], $location),
@@ -389,5 +406,18 @@ class ShelfLifeEstimator
     private function daysFor(array $days, StorageLocation $location): int
     {
         return $days[$location->value] ?? min($days);
+    }
+
+    private function namesACan(string $name, ?string $category): bool
+    {
+        $haystack = $this->normalizer->toWords($name.' '.($category ?? ''));
+
+        foreach (ProductTraitDetector::UNAMBIGUOUS_CANNED_PATTERNS as $pattern) {
+            if (1 === preg_match('/'.$pattern.'/', $haystack)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

@@ -3,6 +3,7 @@ import React, { useCallback, useRef, useState } from 'react';
 import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { api, generateOperationKey } from '../../src/api/client';
+import { keepsOperationKey } from '../../src/api/operationKeys';
 import type { MealPlanEntry, MealPlanOverview, SaveTodayCandidate } from '../../src/api/types';
 import { useFeedback } from '../../src/components/Feedback';
 import * as haptics from '../../src/haptics';
@@ -138,8 +139,14 @@ export default function TodayScreen() {
       message: `${candidate.stockItem.variant.culinaryLabel} — ${message}`,
       tone,
       commit: async () => {
-        await action(operationKeyFor(itemId, actionId));
-        operationKeys.current.delete(mapKey);
+        try {
+          await action(operationKeyFor(itemId, actionId));
+          operationKeys.current.delete(mapKey);
+        } catch (failure) {
+          // `commitWithUndo` only passes the message on: the key is decided here.
+          if (!keepsOperationKey(failure)) operationKeys.current.delete(mapKey);
+          throw failure;
+        }
       },
       onUndo: () => {
         operationKeys.current.delete(mapKey);

@@ -81,7 +81,12 @@ final class StockIntake
             return null;
         }
 
-        return $this->lookup->createManual(name: $name, barcode: $barcode);
+        try {
+            return $this->lookup->createManual(name: $name, barcode: $barcode);
+        } catch (OpenFoodFactsUnavailableException) {
+            // Open Food Facts went down between the two lookups: same answer.
+            return null;
+        }
     }
 
     /**

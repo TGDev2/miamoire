@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { ApiError, api, generateOperationKey } from '../../src/api/client';
+import { keepsOperationKey } from '../../src/api/operationKeys';
 import type { ProductCutValue, Reference, StockItem, StockMovement } from '../../src/api/types';
 import { confirmCutMerge } from '../../src/components/CutPicker';
 import { useFeedback } from '../../src/components/Feedback';
@@ -72,7 +73,8 @@ export default function StockItemScreen() {
    * Une clé par geste, conservée tant qu'une coupure réseau peut le faire
    * rejouer : le bouton pressé deux fois de suite après une panne de réseau
    * ne doit pas déduire deux fois. Elle n'est libérée qu'au succès, ou après
-   * un échec dont on sait qu'il n'a rien écrit (le serveur a répondu).
+   * une réponse tranchée du serveur (`keepsOperationKey`) : un délai dépassé
+   * ou une passerelle en panne ne disent pas que rien n'a été écrit.
    */
   const operationKeys = useRef(new Map<string, string>());
 
@@ -129,9 +131,10 @@ export default function StockItemScreen() {
       if (CONSUMES_AMOUNT.has(actionId)) setAmount('');
       if ('add-quantity' === actionId) setAddPurchaseDate(null);
     } catch (exception) {
-      // Une panne de transport (status 0) n'a rien pu écrire : la même clé sert
-      // au prochain essai. Toute autre réponse est déjà tranchée par le serveur.
-      if (!(exception instanceof ApiError) || exception.status !== 0) {
+      // Panne de transport, délai dépassé, passerelle ou réponse illisible : le
+      // serveur a peut-être écrit, la même clé sert au prochain essai. Toute
+      // autre réponse est déjà tranchée par le serveur.
+      if (!keepsOperationKey(exception)) {
         operationKeys.current.delete(actionId);
       }
 
@@ -450,9 +453,15 @@ export default function StockItemScreen() {
             commitWithUndo({
               message: `${label} — tout consommé`,
               commit: async () => {
-                await api.consume(id, { mode: 'all' }, operationKeyFor('consume-all'));
-                operationKeys.current.delete('consume-all');
-                await load();
+                try {
+                  await api.consume(id, { mode: 'all' }, operationKeyFor('consume-all'));
+                  operationKeys.current.delete('consume-all');
+                  await load();
+                } catch (failure) {
+                  // `commitWithUndo` only passes the message on: the key is decided here.
+                  if (!keepsOperationKey(failure)) operationKeys.current.delete('consume-all');
+                  throw failure;
+                }
               },
               onFailed: setError,
             });

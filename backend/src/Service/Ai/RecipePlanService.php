@@ -89,14 +89,17 @@ final class RecipePlanService
         }
 
         // Stock : en lecture seule, sans verrou — un dry-run qui ne fige rien.
-        foreach ($this->consumptionEntries($recipe) as $key => $consumption) {
-            if (!isset($resolved[$key])) {
-                continue; // déjà signalé en réassociation ci-dessus.
+        $shortKeys = [];
+        foreach ($this->consumptionEntries($recipe) as $consumption) {
+            $key = $consumption['key'];
+            if (!isset($resolved[$key]) || isset($shortKeys[$key])) {
+                continue; // déjà signalé en réassociation, ou déjà en manque.
             }
 
             $stockPlan = $this->allocator->plan($resolved[$key], $consumption['quantity'], $consumption['unit']);
 
             if (!$stockPlan->isComplete()) {
+                $shortKeys[$key] = true;
                 $lines[] = new RecipePlanLine($key, $labels[$key], RecipePlanStatus::NeedsShopping, sprintf(
                     '« %s » : %s %s demandé(s), %s disponible(s) actuellement.',
                     $labels[$key],
@@ -172,12 +175,18 @@ final class RecipePlanService
     }
 
     /**
+     * Les lignes de consommation, cumulées par ingrédient comme à la confirmation :
+     * deux lignes « riz » demandent la somme des deux, pas la dernière. Des unités
+     * de familles différentes pour une même clé ne s'additionnent pas : chacune
+     * reste une entrée distincte, contrôlée à part.
+     *
      * @param array<string, mixed> $recipe
      *
-     * @return array<string, array{quantity: float, unit: Unit}>
+     * @return list<array{key: string, quantity: float, unit: Unit}>
      */
     private function consumptionEntries(array $recipe): array
     {
+        /** @var array<string, array{key: string, quantity: float, unit: Unit}> $entries */
         $entries = [];
 
         foreach (is_array($recipe['stockConsumptionProposal'] ?? null) ? $recipe['stockConsumptionProposal'] : [] as $entry) {
@@ -193,10 +202,30 @@ final class RecipePlanService
                 continue;
             }
 
-            $entries[$key] = ['quantity' => $quantity, 'unit' => $unit];
+            $bucket = $key."\0".$unit->family()->value;
+            $existing = $entries[$bucket] ?? null;
+
+            if (null === $existing) {
+                $entries[$bucket] = ['key' => $key, 'quantity' => $quantity, 'unit' => $unit];
+                continue;
+            }
+
+            if ($existing['unit'] === $unit) {
+                $entries[$bucket]['quantity'] = round($existing['quantity'] + $quantity, 3);
+                continue;
+            }
+
+            $entries[$bucket] = [
+                'key' => $key,
+                'quantity' => round(
+                    $existing['quantity'] * $existing['unit']->factorToBase() + $quantity * $unit->factorToBase(),
+                    3,
+                ),
+                'unit' => $unit->baseUnit(),
+            ];
         }
 
-        return $entries;
+        return array_values($entries);
     }
 
     /**

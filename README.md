@@ -142,6 +142,15 @@ que soit le légume. `GET /products/shelf-life` prévisualise l'estimation **ave
 justification** — une estimation qu'on ne peut pas discuter finirait par n'être crue
 par personne.
 
+Au placard, une conserve désignée sans ambiguïté — « conserve », « appertisé »,
+l'abréviation « CONS » d'un ticket — prend la durée d'une conserve, même si son nom
+est celui d'un aliment frais : des haricots verts en conserve ne sont plus « à
+vérifier » cinq jours après l'achat. « bocal » et « en boîte » ne suffisent pas (œufs
+en boîte, camembert en boîte, foie gras mi-cuit en bocal), pas plus que « sec » ou
+« séché » (saucisse sèche) : c'est la durée de l'aliment qui s'applique. Au
+réfrigérateur et au congélateur, rien ne change, et la date reste marquée comme
+estimée.
+
 ### The freezer stops the clock
 
 A lot in the freezer keeps its printed date, and that date stops being a
@@ -175,7 +184,7 @@ service en ligne.
 
 Le **code d'accès** fait 20 caractères tirés d'un alphabet sans ambiguïté visuelle
 — ni `O`/`0`, ni `I`/`1`, ni `B`/`8` — soit près de 100 bits d'aléa, formatés
-`K7M2-9QXR-4TVB-8NHD-3JPC` pour être dictés au téléphone. Il est stocké **haché en
+`K7M2-9QXR-4TVC-8NHD-3JPC` pour être dictés au téléphone. Il est stocké **haché en
 SHA-256** : une fuite de la base n'ouvrirait aucun foyer, et le serveur lui-même est
 incapable de le réafficher. Il n'apparaît en clair qu'à la création et à la
 régénération ; c'est l'application qui le conserve, pour permettre de le repartager.
@@ -198,6 +207,18 @@ L'application transmet trois en-têtes, `X-Household`, `X-Household-Key` et
 Il n'existe **aucune route qui énumère les foyers** : on rejoint un foyer par son
 code, jamais en le choisissant dans une liste. La création et l'adhésion, seuls
 points d'entrée ouverts sans code, sont limitées en débit par adresse IP.
+
+Les deux routes qui appellent un modèle — quota gratuit ou clé payante — sont
+plafonnées à la fois **par foyer et par adresse IP** : `POST /recipes/suggest` à
+30 appels par heure, `POST /grocery-returns/receipt` à 10 par heure. Le plafond par
+adresse compte : créer un foyer étant public, un plafond par foyer seul se
+contournerait en en créant d'autres. L'action porte l'attribut `#[ModelCall]` ;
+`ModelCallThrottleListener` authentifie le foyer **avant** de consommer quoi que ce
+soit — un appelant sans code reçoit son 400, 401 ou 404 et n'entame aucun plafond —
+puis répond `429` avec `{"error": "Trop de demandes en peu de temps. Réessayez dans
+quelques minutes."}`, message que l'application affiche tel quel. La lecture d'un
+ticket, elle, refuse aussi un appelant non authentifié avant de lire son corps, et
+compte les photos comme elle borne leur taille avant d'en décoder une seule.
 
 Un foyer dépourvu de code — antérieur à cette version — est **refusé**, jamais
 laissé passer. `php bin/console app:households:issue-keys` lui en délivre un et
@@ -424,6 +445,15 @@ Deux pièges symétriques, tous deux couverts par des contre-exemples testés un
 | « moules marinières » → mollusque | « moule à gâteau » → mollusque |
 | « noix de cajou » → fruits à coque | « noix de coco », « noix de muscade » |
 | « vin blanc » → alcool | « vinaigre de vin » → alcool |
+| « lait **sans** lactose » → lait | « riz **au lieu de** pâtes » → poisson |
+| « jambon **sans** couenne » → porc | « œuf **à la coque** » → mollusque |
+| « brie », « penne » → lait, gluten | « nouilles de riz » → gluten |
+
+« sans X » n'excuse le mot qui précède que si X nomme **toute la famille** :
+« pain sans gluten » est accepté, mais « lait sans lactose » reste du lait, car le
+lactose n'est qu'un composant du lait. Un « sans » suivi d'un simple membre retire
+seulement la mention niée : « brownie sans beurre » ne cite pas de beurre. Le foyer qui
+a lui-même saisi « lactose » accepte en revanche le lait sans lactose.
 
 Le faux négatif met quelqu'un en danger ; le faux positif rend le contrôle
 inutilisable, donc pousse à le désactiver — ce qui revient au premier cas.
@@ -431,6 +461,14 @@ inutilisable, donc pousse à le désactiver — ce qui revient au premier cas.
 Les recettes écartées sont **annoncées** à l'utilisateur, avec le terme trouvé et
 l'endroit où il l'a été : une proposition qui disparaît sans explication ressemble à
 une panne, alors que c'est le contrôle qui a fonctionné.
+
+Chaque exclusion a une sévérité : **Allergie stricte**, **Régime** ou **Préférence**.
+Seule l'Allergie stricte fait en plus refuser un produit dont la composition est
+inconnue. Un ajout (pastille ou saisie libre) d'un libellé déjà présent, posé par
+exemple sur un autre téléphone, garde donc la sévérité la plus stricte des deux, et
+l'écran le dit : un ajout en Préférence ne retire jamais en silence une allergie.
+Changer la sévérité d'une exclusion affichée, en revanche, la remplace, y compris à
+la baisse : c'est un choix explicite.
 
 ## Une confirmation de recette ne peut pas déduire deux fois
 
@@ -519,8 +557,9 @@ et laissé. Seuls les lots de l'emplacement visé sont verrouillés : vider le f
 n'attend pas qu'un autre téléphone ait fini de toucher au placard. Une
 confirmation de recette simultanée verrouille ses lots dans un autre ordre ;
 PostgreSQL peut alors interrompre l'une des deux (interblocage, erreur 500). Elle
-n'a rien écrit ; l'application abandonne la clé sur toute erreur qui n'est pas une
-panne réseau, et le geste se refait aussitôt.
+n'a rien écrit ; l'application garde la clé sur une panne réseau, un délai dépassé,
+une réponse illisible ou un 502, 503, 504 (le serveur a peut-être écrit), et
+l'abandonne sur toute réponse tranchée : le geste se refait aussitôt.
 
 ## The grocery return: a basket the server fills, one tap writes
 
@@ -558,7 +597,6 @@ is written (`GroceryReturnDecider`):
 | `unknown_food` | no name at all (an unknown barcode) | the name field |
 | `unit_mismatch` | the household counts this food in another unit family | the units of that family |
 | `fridge_or_freezer` | a protein headed to the fridge with no habit and no instruction: the freezer stops the clock | two chips |
-| `short_date` | a packaged food kept in the fridge whose estimate is ten days or less: the printed date decides the FEFO order | the estimate, and a button for the printed date |
 
 Everything else is "rangé d'avance": one row per line, expandable. Fresh
 produce is never asked for a printed date (it has none), the pantry has
@@ -611,8 +649,7 @@ image is sent and discarded; nothing is written.
 carries its `receipt` label teaches the alias for that shop; the `ignored`
 list teaches the labels to skip. The model's own guess is never learnt. From
 the second trip on, a label the household has confirmed once resolves alone,
-and the line asks only what a habit cannot answer (a chilled package with a
-short estimate still asks for its printed date).
+and the line asks only what a habit cannot answer.
 
 **The same receipt twice.** Every read leaves a `ReceiptCapture` — the
 shop, the date, the total, the line count, folded into a fingerprint; never
@@ -818,7 +855,7 @@ Quelle que soit la plateforme, la marche à suivre est la même :
 | `APP_ENV` | `prod` |
 | `APP_SECRET` | **un nouveau secret**, jamais celui du dépôt : `openssl rand -hex 32` |
 | `DATABASE_URL` | fourni par la base managée ; ajouter `?sslmode=require` |
-| `TRUSTED_PROXIES` | `REMOTE_ADDR` — sans quoi la limitation de débit compte tous les visiteurs comme un seul |
+| `TRUSTED_PROXIES` | `REMOTE_ADDR` — sans quoi la limitation de débit compte tous les visiteurs comme un seul : création de foyer (5 par heure), mais aussi suggestions de recettes (30 par heure) et lecture de tickets (10 par heure), plafonnées par adresse en plus du foyer |
 | `CORS_ALLOW_ORIGIN` | `^$` : l'application mobile n'est pas un navigateur, aucune origine n'a à être autorisée |
 | `GEMINI_API_KEY` | la clé du générateur de recettes — **sans elle, tout fonctionne sauf l'onglet Cuisiner** |
 | `PORT` | imposé par la plateforme, repli `8080` |
@@ -1091,7 +1128,10 @@ périme plus tôt.
 Toutes les routes sont sous `/api`. **Trois** sont publiques, et elles seules : santé,
 création, adhésion — c'est-à-dire ce qui précède l'accès à un foyer. Toutes les autres
 exigent `X-Household` **et** `X-Household-Key` ; celles qui écrivent exigent en plus
-`X-Member`.
+`X-Member`. Les deux routes qui appellent un modèle, `POST /recipes/suggest` et
+`POST /grocery-returns/receipt`, sont en plus plafonnées par foyer et par adresse IP
+(30 et 10 appels par heure) : au-delà, `429` et
+`{"error": "Trop de demandes en peu de temps. Réessayez dans quelques minutes."}`.
 
 Cette règle était écrite ici avant d'être tenue : les trois routes `/products` ne
 demandaient rien, dont `POST /products`, une écriture dans le catalogue partagé par
@@ -1183,6 +1223,12 @@ voir une dépendance qu'un contrôleur a simplement oublié de déclarer.
 - **Lot archivé par erreur** — l'archivage ne retire rien : le lot revient avec sa
   quantité, son exemplaire entamé et son historique. Le filtre « Archivés » de
   l'onglet Stock le retrouve.
+- **Serveur injoignable à l'ouverture de l'application** — seul un code refusé
+  (401 ou 404 : code régénéré ailleurs, foyer supprimé) ramène à la mise en route.
+  Une panne de réseau ou un serveur en erreur affiche « Serveur injoignable » avec
+  un bouton « Réessayer » et l'adresse du serveur : le foyer reste enregistré sur le
+  téléphone, et la mise en route n'est pas proposée, car y créer un foyer
+  remplacerait le code conservé.
 - **Serveur injoignable pendant le chargement d'une recette enregistrée** — un 404
   seul conclut à « Recette introuvable » ; une panne s'affiche comme une panne, avec
   un bouton « Réessayer ». Annoncer la disparition d'une recette qui n'a pas bougé

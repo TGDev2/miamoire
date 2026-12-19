@@ -1,8 +1,9 @@
 import * as SecureStore from 'expo-secure-store';
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { api, setIdentity, setUnauthorizedHandler } from '../api/client';
 import { loadApiBaseUrl } from '../api/config';
+import { classifyStartupFailure } from '../api/failures';
 import type { Household, Member } from '../api/types';
 import { formatAccessKey } from './accessKey';
 
@@ -18,6 +19,13 @@ interface SessionState {
   isLoading: boolean;
   /** Prêt à utiliser l'application : un foyer ouvert ET une personne identifiée. */
   isReady: boolean;
+  /**
+   * Le démarrage n'a pas pu joindre le serveur : le foyer est conservé sur le
+   * téléphone, mais pas encore chargé. `isReady` reste faux pendant ce temps.
+   */
+  isUnreachable: boolean;
+  /** Relance le chargement initial après une panne. */
+  retry: () => Promise<void>;
   enterHousehold: (household: Household, accessKey: string) => Promise<void>;
   /** Remplace le code après une régénération, sans quitter le foyer. */
   updateAccessKey: (accessKey: string) => Promise<void>;
@@ -33,50 +41,75 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [member, setMember] = useState<Member | null>(null);
   const [accessKey, setAccessKey] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isUnreachable, setIsUnreachable] = useState(false);
+
+  /**
+   * Cancellation flag shared by the mount effect and `retry`: each load takes a
+   * number, and a load whose number is no longer the current one (unmounted, or
+   * overtaken by a newer attempt) writes nothing.
+   */
+  const loadGeneration = useRef(0);
 
   // Le foyer et son code survivent au redémarrage : on ne redemande pas le code
   // à chaque ouverture, seulement à la première.
-  useEffect(() => {
-    let cancelled = false;
+  const loadSession = useCallback(async () => {
+    const generation = ++loadGeneration.current;
+    const isStale = () => loadGeneration.current !== generation;
 
-    (async () => {
-      try {
-        await loadApiBaseUrl();
+    try {
+      await loadApiBaseUrl();
 
-        const [householdId, memberId, storedKey] = await Promise.all([
-          SecureStore.getItemAsync(HOUSEHOLD_KEY),
-          SecureStore.getItemAsync(MEMBER_KEY),
-          SecureStore.getItemAsync(ACCESS_KEY),
-        ]);
+      const [householdId, memberId, storedKey] = await Promise.all([
+        SecureStore.getItemAsync(HOUSEHOLD_KEY),
+        SecureStore.getItemAsync(MEMBER_KEY),
+        SecureStore.getItemAsync(ACCESS_KEY),
+      ]);
 
-        // Sans code, aucune requête n'aboutirait : autant repartir de l'accueil.
-        if (!householdId || !storedKey) return;
+      // Sans code, aucune requête n'aboutirait : autant repartir de l'accueil.
+      if (!householdId || !storedKey) return;
 
-        setIdentity(householdId, memberId, storedKey);
-        const loaded = await api.household(householdId);
-        if (cancelled) return;
+      setIdentity(householdId, memberId, storedKey);
+      const loaded = await api.household(householdId);
+      if (isStale()) return;
 
-        setHousehold(loaded);
-        setAccessKey(storedKey);
+      setHousehold(loaded);
+      setAccessKey(storedKey);
 
-        // Le membre a pu être supprimé du foyer entre deux ouvertures.
-        const found = loaded.members.find((entry) => entry.id === memberId) ?? null;
-        setMember(found);
-        setIdentity(householdId, found?.id ?? null, storedKey);
-        if (!found) await SecureStore.deleteItemAsync(MEMBER_KEY);
-      } catch {
-        // Foyer supprimé, code régénéré ailleurs, ou serveur injoignable :
-        // on repart de l'écran de mise en route.
+      // Le membre a pu être supprimé du foyer entre deux ouvertures.
+      const found = loaded.members.find((entry) => entry.id === memberId) ?? null;
+      setMember(found);
+      setIdentity(householdId, found?.id ?? null, storedKey);
+      if (!found) await SecureStore.deleteItemAsync(MEMBER_KEY);
+    } catch (error) {
+      if (isStale()) return;
+
+      if (classifyStartupFailure(error) === 'refused') {
+        // Foyer supprimé ou code régénéré ailleurs : on repart de la mise en route.
+        // Sur un 401, le client a déjà appelé `leave()`, qui efface le stockage.
         setIdentity(null, null, null);
-      } finally {
-        if (!cancelled) setIsLoading(false);
+      } else {
+        // Serveur injoignable : une panne n'est pas un foyer disparu. Le foyer
+        // reste enregistré et l'accueil propose de réessayer.
+        setIsUnreachable(true);
       }
-    })();
+    } finally {
+      if (!isStale()) setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadSession();
 
     return () => {
-      cancelled = true;
+      loadGeneration.current++;
     };
-  }, []);
+  }, [loadSession]);
+
+  const retry = useCallback(async () => {
+    setIsLoading(true);
+    setIsUnreachable(false);
+    await loadSession();
+  }, [loadSession]);
 
   /**
    * Entrer dans un foyer : à la création comme à l'adhésion, le code fait foi.
@@ -183,6 +216,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       accessKey,
       isLoading,
       isReady: null !== household && null !== member,
+      isUnreachable,
+      retry,
       enterHousehold,
       updateAccessKey,
       selectMember,
@@ -194,6 +229,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       member,
       accessKey,
       isLoading,
+      isUnreachable,
+      retry,
       enterHousehold,
       updateAccessKey,
       selectMember,

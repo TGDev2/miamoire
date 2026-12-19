@@ -6,6 +6,7 @@ namespace App\Controller;
 
 use App\Http\ApiPresenter;
 use App\Http\JsonPayload;
+use App\Http\ModelCall;
 use App\Http\RequestContext;
 use App\Service\GroceryReturn\GroceryReturnResolver;
 use App\Service\GroceryReturn\GroceryReturnService;
@@ -84,15 +85,19 @@ class GroceryReturnController extends AbstractApiController
      * sends the latter, its `fetch` having no file part to offer a form.
      */
     #[Route('/receipt', methods: ['POST'])]
+    #[ModelCall('receipt_reading')]
     public function receipt(
         Request $request,
         RequestContext $context,
         ReceiptReader $reader,
         ApiPresenter $presenter,
     ): JsonResponse {
+        // Authenticated before a single byte of the body is read: ModelCallThrottleListener
+        // already did it in production, but the action must stay safe called on its own.
+        $household = $context->household();
         $images = $this->receiptImages($request);
 
-        $reading = $reader->read($context->household(), $images);
+        $reading = $reader->read($household, $images);
 
         return $this->json([
             'store' => $reading->store,
@@ -127,7 +132,9 @@ class GroceryReturnController extends AbstractApiController
     /**
      * The photos of the request, whichever way they came, each checked the
      * same way: the type read from the bytes (never from a name or a declared
-     * type), the size bounded, the count bounded.
+     * type), the size bounded, the count bounded. The count and the size are
+     * checked before anything is read or decoded: an oversized body costs a
+     * refusal, not the memory of decoding it.
      *
      * @return list<array{mediaType: string, data: string}>
      */
@@ -139,15 +146,25 @@ class GroceryReturnController extends AbstractApiController
 
         $blobs = [];
         if ([] !== $files) {
+            self::assertReceiptImageCount(count($files));
             foreach ($files as $file) {
                 if (!$file instanceof UploadedFile || !$file->isValid()) {
                     throw new BadRequestHttpException('Une des photos n\'a pas pu être reçue. Reprenez-la.');
                 }
+                if ((int) $file->getSize() > self::RECEIPT_MAX_BYTES) {
+                    throw self::oversizedReceiptImage();
+                }
                 $blobs[] = (string) file_get_contents($file->getPathname());
             }
         } elseif (str_contains((string) $request->headers->get('Content-Type'), 'json')) {
-            foreach (JsonPayload::fromRequest($request)->objectList('images') as $entry) {
+            $entries = JsonPayload::fromRequest($request)->objectList('images');
+            self::assertReceiptImageCount(count($entries));
+            foreach ($entries as $entry) {
                 $data = JsonPayload::fromArray($entry)->string('data') ?? '';
+                // The base64 text of RECEIPT_MAX_BYTES bytes: anything longer decodes to more.
+                if (strlen($data) > intdiv(self::RECEIPT_MAX_BYTES + 2, 3) * 4) {
+                    throw self::oversizedReceiptImage();
+                }
                 $bytes = base64_decode($data, true);
                 if (false === $bytes || '' === $bytes) {
                     throw new BadRequestHttpException('Une des photos n\'a pas pu être lue (base64 attendu). Reprenez-la.');
@@ -160,15 +177,11 @@ class GroceryReturnController extends AbstractApiController
             throw new BadRequestHttpException('Joignez au moins une photo du ticket (champ « images »).');
         }
 
-        if (count($blobs) > ReceiptReader::MAX_IMAGES) {
-            throw new BadRequestHttpException(sprintf('Au plus %d photos par ticket.', ReceiptReader::MAX_IMAGES));
-        }
-
         $finfo = new \finfo(\FILEINFO_MIME_TYPE);
         $images = [];
         foreach ($blobs as $bytes) {
             if (strlen($bytes) > self::RECEIPT_MAX_BYTES) {
-                throw new BadRequestHttpException('Une photo dépasse 8 Mo : réduisez sa taille avant de l\'envoyer.');
+                throw self::oversizedReceiptImage();
             }
 
             $mediaType = (string) $finfo->buffer($bytes);
@@ -180,6 +193,18 @@ class GroceryReturnController extends AbstractApiController
         }
 
         return $images;
+    }
+
+    private static function assertReceiptImageCount(int $count): void
+    {
+        if ($count > ReceiptReader::MAX_IMAGES) {
+            throw new BadRequestHttpException(sprintf('Au plus %d photos par ticket.', ReceiptReader::MAX_IMAGES));
+        }
+    }
+
+    private static function oversizedReceiptImage(): BadRequestHttpException
+    {
+        return new BadRequestHttpException('Une photo dépasse 8 Mo : réduisez sa taille avant de l\'envoyer.');
     }
 
     /** The request's fingerprint, minus the transport details — as the stock routes compute it. */

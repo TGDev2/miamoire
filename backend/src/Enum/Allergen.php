@@ -101,6 +101,26 @@ enum Allergen: string
     }
 
     /**
+     * Aliases that name only a member or a component of the family.
+     *
+     * « sans lactose » says nothing of milk proteins, « sans blé » nothing of the
+     * other gluten cereals, « sans noix » nothing of hazelnuts: such a « sans »
+     * does not excuse the word before it, unless the household typed that alias
+     * in its own exclusion.
+     *
+     * @return list<string> normalised terms, each one also listed in `aliases()`
+     */
+    public function componentAliases(): array
+    {
+        return match ($this) {
+            self::Milk => ['lactose'],
+            self::Gluten => ['ble', 'froment'],
+            self::TreeNut => ['noix'],
+            default => [],
+        };
+    }
+
+    /**
      * Termes cherchés dans les recettes, tolérants au pluriel.
      *
      * @return list<string>
@@ -113,6 +133,10 @@ enum Allergen: string
                 'farine', 'semoule', 'boulgour', 'couscous', 'pain', 'chapelure',
                 'panure', 'biscotte', 'brioche', 'croissant', 'malt', 'seitan',
                 'vermicelle', 'ravioli', 'lasagne', 'tagliatelle', 'spaghetti', 'macaroni',
+                'penne', 'fusilli', 'coquillette', 'nouille', 'gnocchi', 'pizza', 'crepe',
+                'farfalle', 'rigatoni', 'linguine', 'tortellini', 'cannelloni', 'fettuccine',
+                'ramen', 'udon', 'baguette', 'blini', 'pita', 'naan', 'focaccia', 'crouton',
+                'biscuit',
             ],
             self::Crustacean => [
                 'crustace', 'crevette', 'gamba', 'langoustine', 'langouste', 'homard',
@@ -133,6 +157,10 @@ enum Allergen: string
                 'petit lait', 'lactoserum', 'ghee', 'chantilly', 'bechamel',
                 'mozzarella', 'parmesan', 'gruyere', 'emmental', 'comte', 'ricotta',
                 'mascarpone', 'feta', 'raclette', 'roquefort', 'camembert', 'cheddar',
+                'brie', 'reblochon', 'gouda', 'burrata', 'munster', 'chevre', 'mimolette',
+                'cantal', 'tomme', 'gorgonzola', 'pecorino', 'halloumi', 'skyr', 'kefir',
+                'babeurre', 'petit suisse', 'faisselle', 'maroilles', 'morbier', 'beaufort',
+                'provolone', 'scamorza', 'saint nectaire', 'edam',
             ],
             self::TreeNut => [
                 'noix', 'noisette', 'amande', 'pistache', 'cajou', 'pecan',
@@ -198,6 +226,7 @@ enum Allergen: string
                 'farine de riz', 'farine de mais', 'farine de sarrasin', 'farine de chataigne',
                 'farine de pois chiche', 'farine de coco', 'farine d amande', 'farine de manioc',
                 'pates de riz', 'pain de mais', 'semoule de mais',
+                'nouille de riz', 'nouille de konjac',
             ],
             self::Milk => [
                 // Un « lait » végétal n'est pas du lait, et c'est le contre-exemple
@@ -207,7 +236,9 @@ enum Allergen: string
                 'creme de coco', 'creme de soja', 'creme vegetale', 'creme d amande',
                 'beurre de cacahuete', 'beurre d arachide', 'beurre de karite',
                 'beurre d amande', 'beurre de coco', 'beurre vegetal', 'beurre de noisette',
-                'fromage vegetal', 'yaourt de soja', 'yaourt vegetal', 'lait de brebis',
+                'fromage vegetal', 'yaourt de soja', 'yaourt vegetal',
+                // Water kefir is fermented sugared water, not milk.
+                'kefir de fruit',
             ],
             self::TreeNut => [
                 // La noix de coco n'est pas un fruit à coque au sens réglementaire,
@@ -224,8 +255,13 @@ enum Allergen: string
                 'steak de soja', 'steak vegetal', 'viande vegetale', 'viande hachee vegetale',
                 'bouillon de legumes', 'saucisse vegetale', 'lardon vegetal', 'gelatine vegetale',
             ],
-            self::Mollusc => ['moules a gateau', 'moules a tarte'],
-            self::Fish => ['sans poisson'],
+            self::Mollusc => [
+                'moules a gateau', 'moules a tarte',
+                // A soft-boiled egg, a nut, a macaron shell: no mollusc in any of them.
+                'a la coque', 'fruit a coque', 'coque de macaron',
+            ],
+            // « au lieu de » means "instead of", not the fish called lieu.
+            self::Fish => ['sans poisson', 'au lieu de', 'au lieu d'],
             default => [],
         };
     }

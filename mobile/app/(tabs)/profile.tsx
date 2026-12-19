@@ -1,10 +1,18 @@
-import { useRouter } from 'expo-router';
-import React, { useEffect, useRef, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 
-import { ApiError, api, generateOperationKey } from '../../src/api/client';
+import { api, generateOperationKey } from '../../src/api/client';
+import { keepsOperationKey } from '../../src/api/operationKeys';
 import type { ExclusionSeverity, Reference, ResetScope } from '../../src/api/types';
+import { useFeedback } from '../../src/components/Feedback';
 import { ServerAddressField } from '../../src/components/ServerAddressField';
+import {
+  applyExclusionChange,
+  exclusionAddNotice,
+  exclusionSeverityLabel,
+  type ExclusionChange,
+} from '../../src/profile/exclusions';
 import {
   Button,
   Card,
@@ -55,10 +63,6 @@ const RESET_SCOPES: Record<
   },
 };
 
-function severityLabel(severity: ExclusionSeverity): string {
-  return severity === 'allergy' ? 'Allergie stricte' : severity === 'diet' ? 'Régime' : 'Préférence';
-}
-
 /**
  * Demande la sévérité plutôt que la faire deviner par un tapotement répété :
  * reclasser une allergie en simple préférence mérite un choix explicite, pas
@@ -82,6 +86,7 @@ export default function ProfileScreen() {
   const { household, member, accessKey, updateAccessKey, selectMember, refresh, leave } =
     useSession();
   const topInset = useTopInset();
+  const { notify } = useFeedback();
 
   const [householdName, setHouseholdName] = useState(household?.name ?? '');
   const [exclusion, setExclusion] = useState('');
@@ -96,7 +101,8 @@ export default function ProfileScreen() {
   const [resetting, setResetting] = useState(false);
   const [resetScope, setResetScope] = useState<ResetScope>('all');
   /**
-   * Gardée seulement après une panne réseau, et pour la même portée : le geste
+   * Gardée seulement quand le serveur a peut-être agi (panne réseau, délai
+   * dépassé, passerelle, réponse illisible), et pour la même portée : le geste
    * se rejoue sans se refaire. Pour une autre portée, c'est un autre geste.
    */
   const resetKey = useRef<{ key: string; scope: ResetScope } | null>(null);
@@ -119,6 +125,21 @@ export default function ProfileScreen() {
       cancelled = true;
     };
   }, []);
+
+  // Another phone of the household may have changed the exclusions since this
+  // screen last read them: reload on every return. A failure keeps the last state.
+  // `refresh` changes identity on every reload: kept in a ref so the effect does not loop.
+  const latestRefresh = useRef(refresh);
+  useEffect(() => {
+    latestRefresh.current = refresh;
+  }, [refresh]);
+  useFocusEffect(
+    useCallback(() => {
+      latestRefresh.current().catch(() => {
+        // Le Profil garde son dernier état.
+      });
+    }, []),
+  );
 
   if (!household) return <Loader />;
 
@@ -242,9 +263,9 @@ export default function ProfileScreen() {
         ],
       );
     } catch (exception) {
-      // Panne réseau : le serveur a peut-être agi. La même clé rejouera sa
-      // réponse au lieu de refaire le geste.
-      if (!(exception instanceof ApiError) || exception.status !== 0) resetKey.current = null;
+      // Panne réseau, délai dépassé, passerelle ou réponse illisible : le serveur
+      // a peut-être agi. La même clé rejouera sa réponse au lieu de refaire le geste.
+      if (!keepsOperationKey(exception)) resetKey.current = null;
       Alert.alert(
         `${words.The} n'a pas été vidé`,
         exception instanceof Error ? exception.message : 'Action impossible.',
@@ -254,8 +275,20 @@ export default function ProfileScreen() {
     }
   }
 
-  function setExclusions(next: Array<{ label: string; severity: ExclusionSeverity }>) {
-    return run(() => api.updateHousehold(household!.id, { dietaryExclusions: next }));
+  /**
+   * `PATCH` replaces the whole list: the change is applied to the list reread just
+   * before, never to this screen's copy, so an exclusion added from another phone
+   * is kept. An addition that meets a label already there says so once written.
+   */
+  function changeExclusion(change: ExclusionChange) {
+    return run(async () => {
+      const fresh = await api.household(household!.id);
+      const notice = exclusionAddNotice(fresh.dietaryExclusions, change);
+      await api.updateHousehold(household!.id, {
+        dietaryExclusions: applyExclusionChange(fresh.dietaryExclusions, change),
+      });
+      if (notice) notify(notice);
+    });
   }
 
   return (
@@ -352,13 +385,10 @@ export default function ProfileScreen() {
               label={allergen.label}
               selected={active}
               onPress={() =>
-                setExclusions(
+                changeExclusion(
                   active
-                    ? household.dietaryExclusions.filter((entry) => entry.label !== allergen.label)
-                    : [
-                        ...household.dietaryExclusions,
-                        { label: allergen.label, severity: allergen.defaultSeverity },
-                      ],
+                    ? { kind: 'remove', label: allergen.label }
+                    : { kind: 'add', label: allergen.label, severity: allergen.defaultSeverity },
                 )
               }
             />
@@ -373,14 +403,10 @@ export default function ProfileScreen() {
             <Row
               key={entry.label}
               label={entry.label}
-              subtitle={`${severityLabel(entry.severity)} · toucher pour changer`}
+              subtitle={`${exclusionSeverityLabel(entry.severity)} · toucher pour changer`}
               onPress={() =>
                 pickSeverity(entry.label, (severity) =>
-                  setExclusions(
-                    household.dietaryExclusions.map((current) =>
-                      current.label === entry.label ? { ...current, severity } : current,
-                    ),
-                  ),
+                  changeExclusion({ kind: 'put', label: entry.label, severity }),
                 )
               }
               last={index === household.dietaryExclusions.length - 1}
@@ -390,9 +416,7 @@ export default function ProfileScreen() {
                   label={`Retirer ${entry.label} de mes exclusions`}
                   tone="critical"
                   onPress={() =>
-                    setExclusions(
-                      household.dietaryExclusions.filter((current) => current.label !== entry.label),
-                    )
+                    changeExclusion({ kind: 'remove', label: entry.label })
                   }
                 />
               }
@@ -416,10 +440,7 @@ export default function ProfileScreen() {
           returnKeyType="done"
           onSubmitEditing={() => {
             if (!exclusion.trim()) return;
-            setExclusions([
-              ...household.dietaryExclusions,
-              { label: exclusion.trim(), severity: 'allergy' },
-            ]);
+            changeExclusion({ kind: 'add', label: exclusion.trim(), severity: 'allergy' });
             setExclusion('');
           }}
         />

@@ -11,6 +11,7 @@ use App\Enum\FoodGroup;
 use App\Enum\MealTemperature;
 use App\Http\ApiPresenter;
 use App\Http\JsonPayload;
+use App\Http\ModelCall;
 use App\Http\RequestContext;
 use App\Repository\MealPlanEntryRepository;
 use App\Repository\SavedRecipeRepository;
@@ -39,6 +40,7 @@ class RecipeController extends AbstractApiController
 
     /** Génère des propositions. Aucune écriture en stock à cette étape. */
     #[Route('/suggest', methods: ['POST'])]
+    #[ModelCall('recipe_suggestion')]
     public function suggest(
         Request $request,
         RequestContext $context,

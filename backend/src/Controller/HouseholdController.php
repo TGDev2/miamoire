@@ -21,7 +21,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
-use Symfony\Component\RateLimiter\RateLimiterFactory;
+use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Uid\Uuid;
 
@@ -40,7 +40,7 @@ class HouseholdController extends AbstractApiController
         EntityManagerInterface $entityManager,
         HouseholdAccessKey $accessKeys,
         ApiPresenter $presenter,
-        RateLimiterFactory $householdCreationLimiter,
+        RateLimiterFactoryInterface $householdCreationLimiter,
     ): JsonResponse {
         $this->throttle($householdCreationLimiter, $request);
 
@@ -81,7 +81,7 @@ class HouseholdController extends AbstractApiController
         HouseholdRepository $households,
         HouseholdAccessKey $accessKeys,
         ApiPresenter $presenter,
-        RateLimiterFactory $householdJoinLimiter,
+        RateLimiterFactoryInterface $householdJoinLimiter,
     ): JsonResponse {
         $this->throttle($householdJoinLimiter, $request);
 
@@ -278,7 +278,7 @@ class HouseholdController extends AbstractApiController
      * Le code approche 100 bits d'aléa, il n'est pas devinable ; la limite protège
      * de la création en masse de foyers et du bruit sur un serveur public.
      */
-    private function throttle(RateLimiterFactory $limiter, Request $request): void
+    private function throttle(RateLimiterFactoryInterface $limiter, Request $request): void
     {
         if (!$limiter->create($request->getClientIp())->consume()->isAccepted()) {
             throw new TooManyRequestsHttpException(null, 'Trop de tentatives. Réessayez dans quelques minutes.');

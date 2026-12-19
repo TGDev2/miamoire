@@ -1,8 +1,14 @@
-# Protection des deux seuls points d'entrée ouverts sans code de foyer.
+# Deux familles de limites.
 #
-# Le code fait 94 bits d'aléa : il n'est pas devinable, et ces limites ne servent
-# pas à cela. Elles empêchent la création en masse de foyers et le bruit d'un
-# balayage automatisé sur une API exposée à Internet.
+# household_creation, household_join : les deux seuls points d'entrée ouverts sans
+# code de foyer. Le code fait 94 bits d'aléa : il n'est pas devinable, et ces limites
+# ne servent pas à cela. Elles empêchent la création en masse de foyers et le bruit
+# d'un balayage automatisé sur une API exposée à Internet.
+#
+# recipe_suggestion, receipt_reading : les routes qui appellent un modèle (quota
+# gratuit ou clé payante), marquées #[ModelCall] et plafonnées par
+# ModelCallThrottleListener, par foyer et par adresse. Créer un foyer étant public,
+# le plafond par adresse empêche de contourner celui du foyer en en créant d'autres.
 framework:
     rate_limiter:
         household_creation:
@@ -14,3 +20,28 @@ framework:
             policy: 'sliding_window'
             limit: 20
             interval: '15 minutes'
+
+        recipe_suggestion:
+            policy: 'sliding_window'
+            limit: 30
+            interval: '1 hour'
+
+        receipt_reading:
+            policy: 'sliding_window'
+            limit: 10
+            interval: '1 hour'
+
+# Le stockage est le cache fichier, partagé par toute la suite d'intégration, dont
+# tous les appels viennent de la même adresse : sans ce relèvement, elle finirait en 429.
+when@test:
+    framework:
+        rate_limiter:
+            recipe_suggestion:
+                policy: 'sliding_window'
+                limit: 100000
+                interval: '1 hour'
+
+            receipt_reading:
+                policy: 'sliding_window'
+                limit: 100000
+                interval: '1 hour'
