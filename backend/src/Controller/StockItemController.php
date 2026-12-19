@@ -12,16 +12,20 @@ use App\Enum\FillLevel;
 use App\Enum\FoodCut;
 use App\Enum\FoodNature;
 use App\Enum\ProductTrait;
+use App\Enum\SpiceLevel;
 use App\Enum\StockOperationType;
 use App\Enum\StorageLocation;
 use App\Enum\Unit;
+use App\Enum\UnitFamily;
 use App\Exception\StockConflictException;
+use App\Exception\StockException;
 use App\Http\ApiPresenter;
 use App\Http\JsonPayload;
 use App\Http\RequestContext;
 use App\Repository\HouseholdProductVariantRepository;
 use App\Repository\StockItemRepository;
 use App\Repository\StockMovementRepository;
+use App\Service\Food\SpiceRecognizer;
 use App\Service\Product\VariantResolver;
 use App\Service\Stock\StockIntake;
 use App\Service\Stock\StockOperationGuard;
@@ -114,6 +118,7 @@ class StockItemController extends AbstractApiController
         StockIntake $intake,
         VariantResolver $variants,
         ApiPresenter $presenter,
+        SpiceRecognizer $spices,
     ): JsonResponse {
         $payload = JsonPayload::fromRequest($request);
         $household = $context->household();
@@ -167,6 +172,26 @@ class StockItemController extends AbstractApiController
             'estimateExpiration' => $payload->has('estimateExpiration') ? $payload->bool('estimateExpiration') : null,
         ];
 
+        // Saisie rapide d'un pot d'épice : un niveau plutôt qu'un poids. Le pot
+        // suit la famille d'unité de la variante visée (`add()` refuserait une
+        // autre famille), et son reste est réglé sur le niveau, après l'ajout.
+        $spiceLevel = $payload->enum('spiceLevel', SpiceLevel::class);
+        if (null !== $spiceLevel) {
+            if (null === $spices->recognizeVariant($variant)) {
+                throw new StockException(sprintf(
+                    '« %s » n\'est pas reconnu comme une épice : indiquez plutôt sa quantité.',
+                    $variant->getName(),
+                ));
+            }
+            if (null === $spiceLevel->targetRatio()) {
+                throw new StockException('Un pot vide ne s\'ajoute pas au stock.');
+            }
+
+            [$potSize, $unit] = self::spicePot($variant->getUnitFamily());
+            $defaults['quantityPerPackage'] = $payload->float('quantityPerPackage') ?? $potSize;
+            $defaults['quantityIsEstimated'] = true;
+        }
+
         $batches = $payload->objectList('batches');
         if ([] === $batches) {
             $batches = [[]];
@@ -183,7 +208,7 @@ class StockItemController extends AbstractApiController
             // un inventaire que personne n'a saisi. Tout ou rien : une erreur de saisie
             // sur un batch n'est pas rattrapée ici (voir StockOperationGuard), elle
             // remonte et fait annuler toute la transaction, batches déjà créés compris.
-            function () use ($intake, $household, $author, $variant, $unit, $defaults, $batches, $presenter): array {
+            function () use ($intake, $stockService, $household, $author, $variant, $unit, $defaults, $batches, $presenter, $spiceLevel): array {
                 $items = array_map(
                     static fn (array $batch): StockItem => $intake->addBatch(
                         $household,
@@ -195,6 +220,12 @@ class StockItemController extends AbstractApiController
                     ),
                     $batches,
                 );
+
+                if (null !== $spiceLevel) {
+                    foreach ($items as $item) {
+                        $stockService->applySpiceLevel($item, $spiceLevel, $author);
+                    }
+                }
 
                 return ['items' => array_map(static fn (StockItem $item) => $presenter->stockItem($item), $items)];
             },
@@ -582,6 +613,7 @@ class StockItemController extends AbstractApiController
         StockService $stockService,
         StockOperationGuard $guard,
         ApiPresenter $presenter,
+        SpiceRecognizer $spices,
     ): JsonResponse {
         $payload = JsonPayload::fromRequest($request);
         $member = $context->requireMember();
@@ -600,6 +632,7 @@ class StockItemController extends AbstractApiController
                 $stockItems,
                 $stockService,
                 $presenter,
+                $spices,
                 $payload,
                 $member,
                 $expectedRevision,
@@ -613,10 +646,19 @@ class StockItemController extends AbstractApiController
                     );
                 }
 
-                // Correction approximative (« environ la moitié ») ou quantité exacte.
+                // Niveau d'un pot d'épice, correction approximative (« environ la
+                // moitié ») ou quantité exacte.
+                $spiceLevel = $payload->enum('spiceLevel', SpiceLevel::class);
                 $fillLevel = $payload->enum('fillLevel', FillLevel::class);
 
-                if (null !== $fillLevel) {
+                if (null !== $spiceLevel) {
+                    if (null === $spices->recognizeVariant($item->getVariant())) {
+                        throw new StockException(
+                            'Ce produit n\'est pas reconnu comme une épice : corrigez plutôt sa quantité.',
+                        );
+                    }
+                    $stockService->applySpiceLevel($item, $spiceLevel, $member, $operation);
+                } elseif (null !== $fillLevel) {
                     $stockService->applyFillLevel($item, $fillLevel, $member, $operation);
                 } else {
                     $stockService->correct(
@@ -927,6 +969,20 @@ class StockItemController extends AbstractApiController
      * autre si son contenu diffère. `operationKey`/`expectedRevision` sont des
      * détails de transport, pas le geste lui-même : ils n'entrent pas dans l'empreinte.
      */
+    /**
+     * Un pot d'épice type, dans la famille d'unité de sa variante.
+     *
+     * @return array{float, Unit}
+     */
+    private static function spicePot(UnitFamily $family): array
+    {
+        return match ($family) {
+            UnitFamily::Mass => [40.0, Unit::Gram],
+            UnitFamily::Volume => [50.0, Unit::Milliliter],
+            default => [1.0, $family->baseUnit()],
+        };
+    }
+
     private function requestHash(JsonPayload $payload): string
     {
         $data = $payload->raw();

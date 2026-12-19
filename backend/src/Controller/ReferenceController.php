@@ -11,10 +11,12 @@ use App\Enum\FoodCut;
 use App\Enum\FoodGroup;
 use App\Enum\MealTemperature;
 use App\Enum\ProductTrait;
+use App\Enum\SpiceLevel;
 use App\Enum\StorageLocation;
 use App\Enum\Unit;
 use App\Http\RequestContext;
 use App\Repository\StockItemRepository;
+use App\Service\Food\SpiceLexicon;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\Routing\Attribute\Route;
 
@@ -23,7 +25,7 @@ use Symfony\Component\Routing\Attribute\Route;
 class ReferenceController extends AbstractApiController
 {
     #[Route('', methods: ['GET'])]
-    public function index(RequestContext $context, StockItemRepository $stockItems): JsonResponse
+    public function index(RequestContext $context, StockItemRepository $stockItems, SpiceLexicon $spices): JsonResponse
     {
         return $this->json([
             'units' => array_map(
@@ -49,6 +51,25 @@ class ReferenceController extends AbstractApiController
                     'ratio' => $level->ratio(),
                 ],
                 FillLevel::cases(),
+            ),
+            // Les niveaux qu'on choisit pour réajuster un pot d'épice ; « Vide »
+            // n'en fait pas partie, il se lit seulement.
+            'spiceLevels' => array_map(
+                static fn (SpiceLevel $level): array => [
+                    'value' => $level->value,
+                    'label' => $level->label(),
+                    'ratio' => $level->targetRatio(),
+                ],
+                SpiceLevel::adjustable(),
+            ),
+            'spices' => array_map(
+                static fn (array $spice): array => [
+                    'id' => $spice['id'],
+                    'label' => $spice['label'],
+                    'synonyms' => $spice['synonyms'],
+                    'kind' => $spice['kind'],
+                ],
+                $spices->entries(),
             ),
             'productTraits' => array_map(
                 static fn (ProductTrait $trait): array => [

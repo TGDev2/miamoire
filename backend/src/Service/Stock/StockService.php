@@ -12,6 +12,7 @@ use App\Entity\StockMovement;
 use App\Entity\StockOperation;
 use App\Enum\FillLevel;
 use App\Enum\MovementType;
+use App\Enum\SpiceLevel;
 use App\Enum\StorageLocation;
 use App\Enum\Unit;
 use App\Exception\StockConflictException;
@@ -388,6 +389,33 @@ class StockService
 
         $delta = round($item->getRemainingQuantity() - $before, 3);
         $movement = $this->record($item, MovementType::Correction, $delta, $author, sprintf('Estimation : %s', $level->label()), $operation);
+        $this->flush();
+
+        return $movement;
+    }
+
+    /**
+     * Réajuste un pot d'épice à un niveau, d'un geste.
+     *
+     * Le ratio porte sur la quantité INITIALE du pot, contrairement à
+     * {@see applyFillLevel()} : « à moitié » se lit sur le pot, quelle que soit
+     * l'estimation précédente. Un réglage qui ne change rien n'écrit rien.
+     */
+    public function applySpiceLevel(StockItem $item, SpiceLevel $level, Member $author, ?StockOperation $operation = null): ?StockMovement
+    {
+        $ratio = $level->targetRatio()
+            ?? throw new StockException('« Vide » ne se règle pas : terminez plutôt le pot.');
+
+        $before = $item->getRemainingQuantity();
+        $item->setRemainingQuantity(round($item->getInitialQuantity() * $ratio, 3));
+
+        $delta = round($item->getRemainingQuantity() - $before, 3);
+        if (0.0 === $delta) {
+            return null;
+        }
+
+        $item->setQuantityIsEstimated(true);
+        $movement = $this->record($item, MovementType::Correction, $delta, $author, sprintf('Niveau : %s', $level->label()), $operation);
         $this->flush();
 
         return $movement;
