@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
+// One test per guarantee of the T02 contract; each test name restates its guarantee.
+
 /** Loaded per test so that each guarantee reports its own failure. */
 async function exported(name) {
   const module = await import('./exclusions.ts');
@@ -47,105 +49,83 @@ function add(label, severity) {
   return { kind: 'add', label, severity };
 }
 
-test('un ajout au libellé absent le place en fin de liste', async () => {
-  const next = await applyExclusionChange([exclusion('Lait', 'allergy')], add('Porc', 'diet'));
+function describe(current, change) {
+  return `${current.map((e) => `${e.label}/${e.severity}`).join(', ')} + ${change.kind} « ${change.label} »/${change.severity}`;
+}
 
-  assert.deepEqual(next, [exclusion('Lait', 'allergy'), exclusion('Porc', 'diet')]);
+/** Applies `change` to `current` and expects `expected`, naming the case on failure. */
+async function expectChange(current, change, expected) {
+  const next = await applyExclusionChange(current, change);
+  assert.deepEqual(next, expected, `${describe(current, change)} doit rendre ${expected.map((e) => `${e.label}/${e.severity}`).join(', ')}`);
+}
+
+test('add ajoute en fin de liste une exclusion dont le libellé est absent', async () => {
+  await expectChange([exclusion('Lait', 'allergy')], add('Porc', 'diet'), [exclusion('Lait', 'allergy'), exclusion('Porc', 'diet')]);
 });
 
-test('un ajout moins strict sur un libellé présent garde la sévérité de la liste, sans doublon', async () => {
-  for (const severity of ['preference', 'diet']) {
-    const current = [exclusion('Arachide', 'allergy'), exclusion('Porc', 'diet')];
-
-    const next = await applyExclusionChange(current, add('Arachide', severity));
-
-    assert.deepEqual(next, [exclusion('Arachide', 'allergy'), exclusion('Porc', 'diet')], severity);
-  }
-
-  const gluten = await applyExclusionChange([exclusion('Gluten', 'diet')], add('Gluten', 'preference'));
-  assert.deepEqual(gluten, [exclusion('Gluten', 'diet')]);
+test('add sur un libellé présent garde sa position et la sévérité la plus stricte des deux, sans doublon', async () => {
+  const peanutAndPork = () => [exclusion('Arachide', 'allergy'), exclusion('Porc', 'diet')];
+  await expectChange(peanutAndPork(), add('Arachide', 'preference'), peanutAndPork());
+  await expectChange(peanutAndPork(), add('Arachide', 'diet'), peanutAndPork());
+  await expectChange([exclusion('Arachide', 'preference')], add('Arachide', 'allergy'), [exclusion('Arachide', 'allergy')]);
+  await expectChange([exclusion('Gluten', 'diet')], add('Gluten', 'preference'), [exclusion('Gluten', 'diet')]);
+  await expectChange([exclusion('Gluten', 'preference')], add('Gluten', 'diet'), [exclusion('Gluten', 'diet')]);
 });
 
-test('un ajout plus strict sur un libellé présent rend l\'exclusion plus stricte à sa place', async () => {
-  const arachide = await applyExclusionChange([exclusion('Arachide', 'preference')], add('Arachide', 'allergy'));
-  assert.deepEqual(arachide, [exclusion('Arachide', 'allergy')]);
+test('add compare et enregistre le libellé sans espaces de bord, ignore un libellé blanc et ne modifie jamais la liste reçue', async () => {
+  await expectChange([exclusion('Arachide', 'allergy')], add('  Arachide  ', 'preference'), [exclusion('Arachide', 'allergy')]);
 
-  const gluten = await applyExclusionChange([exclusion('Gluten', 'preference')], add('Gluten', 'diet'));
-  assert.deepEqual(gluten, [exclusion('Gluten', 'diet')]);
-});
-
-test('un ajout entouré d\'espaces désigne l\'exclusion de même libellé', async () => {
-  const next = await applyExclusionChange([exclusion('Arachide', 'allergy')], add('  Arachide  ', 'preference'));
-
-  assert.deepEqual(next, [exclusion('Arachide', 'allergy')]);
-});
-
-test('un ajout au libellé vide ou blanc rend une liste égale', async () => {
   for (const label of ['', '   ']) {
-    const current = [exclusion('Lait', 'allergy'), exclusion('Porc', 'diet')];
-
-    const next = await applyExclusionChange(current, add(label, 'allergy'));
-
-    assert.deepEqual(next, [exclusion('Lait', 'allergy'), exclusion('Porc', 'diet')], JSON.stringify(label));
+    await expectChange(
+      [exclusion('Lait', 'allergy'), exclusion('Porc', 'diet')],
+      add(label, 'allergy'),
+      [exclusion('Lait', 'allergy'), exclusion('Porc', 'diet')],
+    );
   }
-});
 
-test('un ajout ne modifie jamais la liste reçue', async () => {
-  const changes = [
-    add('Porc', 'diet'),
-    add('Arachide', 'preference'),
-    add('Lait', 'allergy'),
-    add('  Lait  ', 'diet'),
-    add('   ', 'diet'),
-  ];
-
-  for (const change of changes) {
+  for (const change of [add('Porc', 'diet'), add('Arachide', 'preference'), add('Lait', 'allergy'), add('   ', 'diet')]) {
     const current = [exclusion('Lait', 'preference'), exclusion('Arachide', 'allergy')];
     const snapshot = structuredClone(current);
 
     await applyExclusionChange(current, change);
 
-    assert.deepEqual(current, snapshot, JSON.stringify(change));
+    assert.deepEqual(current, snapshot, `${describe(snapshot, change)} a modifié la liste reçue`);
   }
 });
 
 test('le geste explicite put remplace toujours la sévérité, y compris à la baisse', async () => {
-  const next = await applyExclusionChange(
+  // The frozen tests of exclusions.test.mjs cover the rest of this guarantee, unchanged.
+  await expectChange(
     [exclusion('Arachide', 'allergy')],
     { kind: 'put', label: 'Arachide', severity: 'preference' },
+    [exclusion('Arachide', 'preference')],
   );
-
-  assert.deepEqual(next, [exclusion('Arachide', 'preference')]);
 });
 
-test('aucun message pour un put, un remove, un ajout absent ou blanc', async () => {
+test('exclusionAddNotice rend null hors ajout sur un libellé présent, et dit la sévérité gardée ou durcie', async () => {
   const current = [exclusion('Arachide', 'allergy')];
-  const changes = [
+  const silent = [
     { kind: 'put', label: 'Arachide', severity: 'preference' },
     { kind: 'remove', label: 'Arachide' },
     add('Porc', 'diet'),
     add('', 'allergy'),
     add('   ', 'allergy'),
   ];
-
-  for (const change of changes) {
-    assert.equal(await exclusionAddNotice(current, change), null, JSON.stringify(change));
+  for (const change of silent) {
+    assert.equal(await exclusionAddNotice(current, change), null, `${describe(current, change)} ne doit afficher aucun message`);
   }
+
+  assert.equal(
+    await exclusionAddNotice([exclusion('Arachide', 'allergy')], add('Arachide', 'preference')),
+    '« Arachide » est déjà dans la liste en Allergie stricte : rien n\'a changé.',
+  );
+  assert.equal(
+    await exclusionAddNotice([exclusion('Arachide', 'preference')], add('Arachide', 'allergy')),
+    '« Arachide » était déjà dans la liste en Préférence : elle passe en Allergie stricte.',
+  );
 });
 
-test('un ajout qui garde la sévérité de la liste le dit', async () => {
-  const notice = await exclusionAddNotice([exclusion('Arachide', 'allergy')], add('Arachide', 'preference'));
-
-  assert.equal(notice, '« Arachide » est déjà dans la liste en Allergie stricte : rien n\'a changé.');
-});
-
-test('un ajout qui rend l\'exclusion plus stricte le dit', async () => {
-  const notice = await exclusionAddNotice([exclusion('Arachide', 'preference')], add('Arachide', 'allergy'));
-
-  assert.equal(notice, '« Arachide » était déjà dans la liste en Préférence : elle passe en Allergie stricte.');
-});
-
-test('chaque sévérité a son libellé', async () => {
+test('exclusionSeverityLabel nomme chaque sévérité', async () => {
   assert.equal(await exclusionSeverityLabel('allergy'), 'Allergie stricte');
   assert.equal(await exclusionSeverityLabel('diet'), 'Régime');
   assert.equal(await exclusionSeverityLabel('preference'), 'Préférence');
