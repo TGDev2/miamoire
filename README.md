@@ -756,11 +756,11 @@ modèle suivant. Un modèle qui refuse le niveau demandé est rejoué une fois s
 niveau plutôt que perdu.
 
 Les valeurs de `backend/.env`, retenues par le contrôle de chaîne du 19/12/2026
-(voir plus bas) :
+et la décision du même jour pour les tickets (voir plus bas) :
 
 ```dotenv
 GEMINI_RECIPE_MODEL=gemini-helium,gemini-3.6-flash
-GEMINI_RECEIPT_MODEL=gemini-3.5-flash-lite
+GEMINI_RECEIPT_MODEL=gemini-3.6-flash,gemini-3.5-flash-lite
 GEMINI_RECIPE_THINKING=medium
 GEMINI_RECEIPT_THINKING=low
 # Le repli des deux tâches quand leur liste est vide.
@@ -860,11 +860,16 @@ tickets : `gemini-4-hydrogen,gemini-3.6-flash,gemini-3.5-flash-lite`), niveaux
 | Tickets | `gemini-3.6-flash` | refusé | 0,9 | — | indisponible — HTTP 503 : gemini-3.6-flash is currently experiencing high demand, spikes in demand are usually temporary. Please try again later. |
 | Tickets | `gemini-3.5-flash-lite` | a répondu | 8,1 | conforme | — |
 
-Un modèle n'est gardé dans la chaîne par défaut de sa tâche que s'il a répondu
-conforme : un 503 de forte demande ne prouve rien, ni pour ni contre. D'où
-`gemini-helium,gemini-3.6-flash` pour les recettes et `gemini-3.5-flash-lite`
-pour les tickets ; un modèle écarté revient dès qu'un contrôle le montre
-conforme. Les recettes restent à `medium` : le plus lent a répondu en 30,6 s,
+Pour les recettes, un modèle n'est gardé dans la chaîne par défaut que s'il a
+répondu conforme : un 503 de forte demande ne prouve rien, ni pour ni contre.
+D'où `gemini-helium,gemini-3.6-flash` pour les recettes. Les tickets font
+l'exception décidée le 19/12/2026 : `gemini-3.6-flash,gemini-3.5-flash-lite`
+pour les tickets, car `gemini-3.6-flash` lit les tickets en production depuis
+des semaines et a répondu conforme au schéma le 19/12/2026 sur les recettes ;
+son 503 « forte demande » ci-dessus était une saturation passagère, refusée en
+0,9 s, donc sans coût pour l'utilisateur, et `gemini-3.5-flash-lite` prend le
+relais. `gemini-4-hydrogen` et `gemini-3.8-flash` restent hors des chaînes par
+défaut ; un modèle écarté revient dès qu'un contrôle le montre conforme. Les recettes restent à `medium` : le plus lent a répondu en 30,6 s,
 loin du délai de 90 s. `high` n'a jamais été mesuré : pour l'essayer,
 `GEMINI_RECIPE_THINKING=high` puis `php bin/console app:model-chain:check
 --task=recipes`, soit une requête par modèle de recettes.
@@ -953,7 +958,7 @@ Quelle que soit la plateforme, la marche à suivre est la même :
 | `CORS_ALLOW_ORIGIN` | `^$` : l'application mobile n'est pas un navigateur, aucune origine n'a à être autorisée |
 | `GEMINI_API_KEY` | la clé du générateur de recettes — **sans elle, tout fonctionne sauf l'onglet Cuisiner** |
 | `GEMINI_RECIPE_MODEL` | `gemini-helium,gemini-3.6-flash` — les modèles des recettes, dans l'ordre ; vide = `GEMINI_MODEL` |
-| `GEMINI_RECEIPT_MODEL` | `gemini-3.5-flash-lite` — les modèles de la lecture des tickets, dans l'ordre ; vide = `GEMINI_MODEL` |
+| `GEMINI_RECEIPT_MODEL` | `gemini-3.6-flash,gemini-3.5-flash-lite` — les modèles de la lecture des tickets, dans l'ordre ; vide = `GEMINI_MODEL` |
 | `GEMINI_RECIPE_THINKING` | `medium` — le niveau de réflexion des recettes |
 | `GEMINI_RECEIPT_THINKING` | `low` — le niveau de réflexion des tickets |
 | `ANTHROPIC_MODEL` | facultative (défaut `claude-opus-5-5`) : le modèle du secours payant ; Claude reste éteint tant qu'`ANTHROPIC_API_KEY` n'est pas définie |
