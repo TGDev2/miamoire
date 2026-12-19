@@ -165,10 +165,14 @@ enum Allergen: string
             self::TreeNut => [
                 'noix', 'noisette', 'amande', 'pistache', 'cajou', 'pecan',
                 'macadamia', 'praline', 'nougat', 'frangipane', 'noix du bresil',
+                // Le dukkah égyptien se fait le plus souvent aux noisettes.
+                'dukkah', 'dukka',
             ],
             self::Celery => ['celeri'],
-            self::Mustard => ['moutarde'],
-            self::Sesame => ['sesame', 'tahin', 'tahini', 'gomasio'],
+            // Les mélanges d'épices qui contiennent le plus souvent ces graines
+            // (voir aussi les `allergens` de SpiceLexicon).
+            self::Mustard => ['moutarde', 'curry', 'colombo', 'panch phoron', 'panch phoran'],
+            self::Sesame => ['sesame', 'tahin', 'tahini', 'gomasio', 'gomashio', 'zaatar', 'za atar', 'zahtar', 'dukkah', 'dukka'],
             self::Sulphite => ['sulfite', 'anhydride sulfureux', 'e220', 'e221', 'e222', 'e223', 'e224'],
             self::Lupin => ['lupin'],
             self::Mollusc => [
@@ -260,6 +264,8 @@ enum Allergen: string
                 // A soft-boiled egg, a nut, a macaron shell: no mollusc in any of them.
                 'a la coque', 'fruit a coque', 'coque de macaron',
             ],
+            // Curry leaves (kaloupilé) are a herb: no mustard in them.
+            self::Mustard => ['feuilles de curry', 'feuille de curry'],
             // « au lieu de » means "instead of", not the fish called lieu.
             self::Fish => ['sans poisson', 'au lieu de', 'au lieu d'],
             default => [],
