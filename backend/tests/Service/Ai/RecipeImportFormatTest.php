@@ -22,7 +22,10 @@ class RecipeImportFormatTest extends TestCase
     {
         $normalized = (new RecipeNormalizer())->normalize(RecipeImportFormat::EXAMPLE);
 
-        self::assertEquals(self::sortDeep(RecipeImportFormat::EXAMPLE), self::sortDeep($normalized));
+        // The old block carries no structure: the normalizer adds it empty.
+        $expected = RecipeImportFormat::EXAMPLE + ['stepDetails' => [], 'spices' => []];
+
+        self::assertEquals(self::sortDeep($expected), self::sortDeep($normalized));
     }
 
     public function testTheInstructionsCarryTheExampleAndEveryUnit(): void

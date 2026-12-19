@@ -84,8 +84,15 @@ class RecipeSuggestionService
             throw new StockException('Réponse illisible du générateur de recettes. Réessayez.');
         }
 
-        $checked = $this->safetyFilter->apply(
+        // The model writes its steps as objects; what is shown, filtered and
+        // planned is the served form: texts, aligned details and spices.
+        $structured = array_map(
+            static fn (mixed $recipe): mixed => is_array($recipe) ? self::structureModelRecipe($recipe, $payload) : $recipe,
             array_slice($decoded['recipes'] ?? [], 0, 3),
+        );
+
+        $checked = $this->safetyFilter->apply(
+            $structured,
             $guard,
             $this->labelsByKey($inventory),
         );
@@ -150,6 +157,45 @@ class RecipeSuggestionService
             'desiredIngredients' => array_map(self::priorityResponse(...), $desired),
             'provider' => $generator->label(),
         ];
+    }
+
+    /**
+     * A recipe as the model wrote it, brought to the served v2 form: `steps` as
+     * texts, `stepDetails` and `spices` checked by code, a spice key the model
+     * was never given reset to `""`. Every other field stays as the model wrote
+     * it — the filters and the plan that follow judge those.
+     *
+     * @param array<string, mixed> $recipe
+     * @param array<string, mixed> $payload the data sent to the model
+     *
+     * @return array<string, mixed>
+     */
+    public static function structureModelRecipe(array $recipe, array $payload): array
+    {
+        $structure = RecipeStructure::fromRecipe($recipe);
+        $structure['spices'] = RecipeStructure::withKnownSpiceKeys($structure['spices'], self::payloadKeys($payload));
+
+        return array_merge($recipe, $structure);
+    }
+
+    /**
+     * The keys the model was given, the only ones a spice may designate.
+     *
+     * @param array<string, mixed> $payload
+     *
+     * @return list<string>
+     */
+    private static function payloadKeys(array $payload): array
+    {
+        $keys = [];
+
+        foreach (is_array($payload['inventory'] ?? null) ? $payload['inventory'] : [] as $line) {
+            if (is_array($line) && is_string($line['key'] ?? null)) {
+                $keys[] = $line['key'];
+            }
+        }
+
+        return $keys;
     }
 
     /**

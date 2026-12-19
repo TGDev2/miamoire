@@ -23,6 +23,18 @@ final class RecipeSchema
     /** « Je n'ai supposé aucune forme » — parce que l'inventaire la donnait déjà. */
     public const CUT_NONE = 'none';
 
+    /** Whether the cook is busy during a step (`active`) or it happens alone (`passive`). */
+    public const ATTENTIONS = ['active', 'passive'];
+
+    /** Single pieces of equipment a step can occupy. */
+    public const EQUIPMENTS = ['none', 'oven', 'microwave', 'blender'];
+
+    /** Spice measures: pinch, teaspoon, tablespoon. */
+    public const MEASURES = ['pinch', 'teaspoon', 'tablespoon'];
+
+    /** How a spice goes into the dish. */
+    public const TECHNIQUES = ['toast_dry', 'bloom_in_fat', 'simmer_in', 'stir_in_off_heat', 'sprinkle_to_serve', 'rub_or_marinate'];
+
     /** @return array<string, mixed> */
     public static function definition(): array
     {
@@ -49,7 +61,7 @@ final class RecipeSchema
                 'recipeName', 'feasibility', 'servings', 'preparationTime', 'summary',
                 'ingredientsFromInventory', 'missingIngredients', 'substitutions',
                 'steps', 'stockConsumptionProposal', 'includesSideDish', 'utensils',
-                'foodGroups',
+                'foodGroups', 'spices',
             ],
             'properties' => [
                 'recipeName' => ['type' => 'string'],
@@ -145,9 +157,41 @@ final class RecipeSchema
                         ],
                     ],
                 ],
+                // Each step is written once, with what the code needs to plan
+                // the cooking: the API serves the texts as `steps` and the rest
+                // as `stepDetails` (see RecipeStructure).
                 'steps' => [
                     'type' => 'array',
-                    'items' => ['type' => 'string'],
+                    'items' => [
+                        'type' => 'object',
+                        'additionalProperties' => false,
+                        'required' => ['text', 'minutes', 'attention', 'after', 'equipment', 'ovenTemperature'],
+                        'properties' => [
+                            'text' => ['type' => 'string'],
+                            'minutes' => ['type' => 'number'],
+                            'attention' => ['type' => 'string', 'enum' => self::ATTENTIONS],
+                            'after' => ['type' => 'array', 'items' => ['type' => 'integer']],
+                            'equipment' => ['type' => 'string', 'enum' => self::EQUIPMENTS],
+                            'ovenTemperature' => ['type' => 'integer'],
+                        ],
+                    ],
+                ],
+                'spices' => [
+                    'type' => 'array',
+                    'items' => [
+                        'type' => 'object',
+                        'additionalProperties' => false,
+                        'required' => ['label', 'key', 'amount', 'measure', 'step', 'technique', 'how'],
+                        'properties' => [
+                            'label' => ['type' => 'string'],
+                            'key' => ['type' => 'string'],
+                            'amount' => ['type' => 'number'],
+                            'measure' => ['type' => 'string', 'enum' => self::MEASURES],
+                            'step' => ['type' => 'integer'],
+                            'technique' => ['type' => 'string', 'enum' => self::TECHNIQUES],
+                            'how' => ['type' => 'string'],
+                        ],
+                    ],
                 ],
                 'stockConsumptionProposal' => [
                     'type' => 'array',

@@ -57,7 +57,13 @@ class JsonSchemaCheckerTest extends TestCase
             'substitutions' => [
                 ['original' => 'Beurre', 'replacedBy' => 'Huile', 'reason' => 'Plus facile.'],
             ],
-            'steps' => ['Battre les œufs.', 'Cuire.'],
+            'steps' => [
+                ['text' => 'Battre les œufs.', 'minutes' => 2, 'attention' => 'active', 'after' => [], 'equipment' => 'none', 'ovenTemperature' => 0],
+                ['text' => 'Cuire.', 'minutes' => 4.5, 'attention' => 'active', 'after' => [1], 'equipment' => 'none', 'ovenTemperature' => 0],
+            ],
+            'spices' => [
+                ['label' => 'Poivre', 'key' => '', 'amount' => 1, 'measure' => 'pinch', 'step' => 2, 'technique' => 'sprinkle_to_serve', 'how' => 'Au moment de servir.'],
+            ],
             'stockConsumptionProposal' => [
                 ['key' => 'oeuf', 'label' => 'Œufs', 'quantity' => 4, 'unit' => 'piece'],
             ],

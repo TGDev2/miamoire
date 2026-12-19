@@ -24,7 +24,7 @@ use App\Exception\StockException;
 class RecipeNormalizer
 {
     /** Une recette d'une taille déraisonnable ne vient pas de l'écran de propositions. */
-    private const MAX_STEPS = 40;
+    private const MAX_TEXTS = 40;
     private const MAX_INGREDIENTS = 60;
 
     /**
@@ -34,7 +34,7 @@ class RecipeNormalizer
      * jamais migré rétroactivement, mais un futur changement de forme saura à
      * quelles recettes il s'applique déjà et auxquelles il ne s'applique pas.
      */
-    public const CURRENT_SCHEMA_VERSION = 1;
+    public const CURRENT_SCHEMA_VERSION = 2;
 
     /**
      * @param array<string, mixed> $raw
@@ -50,6 +50,7 @@ class RecipeNormalizer
         }
 
         $feasibility = is_string($raw['feasibility'] ?? null) ? $raw['feasibility'] : RecipeSchema::FEASIBILITY_READY;
+        $structure = RecipeStructure::fromRecipe($raw);
 
         return [
             'recipeName' => mb_substr($name, 0, 200),
@@ -60,11 +61,13 @@ class RecipeNormalizer
             'preparationTime' => max(0, (int) ($raw['preparationTime'] ?? 0)),
             'summary' => is_string($raw['summary'] ?? null) ? mb_substr(trim($raw['summary']), 0, 1000) : '',
             'includesSideDish' => (bool) ($raw['includesSideDish'] ?? false),
-            'utensils' => $this->steps($raw['utensils'] ?? null),
+            'utensils' => $this->texts($raw['utensils'] ?? null),
             'ingredientsFromInventory' => $this->ingredients($raw['ingredientsFromInventory'] ?? null, true),
             'missingIngredients' => $this->ingredients($raw['missingIngredients'] ?? null, false),
             'substitutions' => $this->substitutions($raw['substitutions'] ?? null),
-            'steps' => $this->steps($raw['steps'] ?? null),
+            'steps' => $structure['steps'],
+            'stepDetails' => $structure['stepDetails'],
+            'spices' => $structure['spices'],
             'stockConsumptionProposal' => $this->proposal($raw['stockConsumptionProposal'] ?? null),
         ];
     }
@@ -77,10 +80,20 @@ class RecipeNormalizer
      * Le tri récursif des clés la rend indépendante de l'ordre dans lequel le
      * client a sérialisé son objet — deux JSON équivalents donnent la même valeur.
      *
+     * A recipe without structure nor spices hashes without those two empty keys,
+     * exactly as before they existed: the app already installed, saving again a
+     * recipe saved in v1, finds the same row instead of creating a second one.
+     *
      * @param array<string, mixed> $recipe
      */
     public function fingerprint(array $recipe): string
     {
+        foreach (['stepDetails', 'spices'] as $added) {
+            if ([] === ($recipe[$added] ?? null)) {
+                unset($recipe[$added]);
+            }
+        }
+
         $sorted = $this->sortDeep($recipe);
 
         return hash('sha256', json_encode($sorted, \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_UNICODE));
@@ -198,15 +211,15 @@ class RecipeNormalizer
     }
 
     /** @return list<string> */
-    private function steps(mixed $steps): array
+    private function texts(mixed $texts): array
     {
-        if (!is_array($steps)) {
+        if (!is_array($texts)) {
             return [];
         }
 
         return array_values(array_filter(array_map(
-            static fn ($step) => is_string($step) ? mb_substr(trim($step), 0, 1000) : null,
-            array_slice($steps, 0, self::MAX_STEPS),
+            static fn ($text) => is_string($text) ? mb_substr(trim($text), 0, 1000) : null,
+            array_slice($texts, 0, self::MAX_TEXTS),
         )));
     }
 

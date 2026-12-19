@@ -422,8 +422,8 @@ L'exclusion est donc appliquée **deux fois**, et cette redondance est délibér
   Le meilleur moyen qu'une recette ne propose pas un allergène est qu'il ne lui soit
   jamais montré ;
 - **en aval** — chaque recette renvoyée est relue : titre, résumé, ingrédients,
-  ingrédients à acheter, substitutions, **chaque étape**, et la proposition de
-  consommation. Une recette qui touche un aliment exclu est **écartée**, pas annotée.
+  ingrédients à acheter, substitutions, **chaque étape**, les épices (nom et geste)
+  et la proposition de consommation. Une recette qui touche un aliment exclu est **écartée**, pas annotée.
   Afficher « attention, contient des arachides » reviendrait à déléguer la
   vérification à celui qui lit.
 
