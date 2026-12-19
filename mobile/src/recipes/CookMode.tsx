@@ -18,7 +18,10 @@
  * - **les ingrédients restent à un geste**, dans un panneau qui se pose
  *   par-dessus sans faire perdre la place ;
  * - **durées et températures sont composées dans la voix machine**, comme
- *   partout ailleurs dans l'application — ce sont elles qu'on cherche des yeux.
+ *   partout ailleurs dans l'application — ce sont elles qu'on cherche des yeux ;
+ * - **la vue « Frise »** dit quoi faire maintenant, ce qui tourne en fond, la
+ *   suite et l'heure de fin, recalculée à chaque coche, à chaque fin de minuteur
+ *   et toutes les 30 secondes.
  */
 
 import { useKeepAwake } from 'expo-keep-awake';
@@ -35,7 +38,23 @@ import { colors, font, radius, spacing, text, thermal } from '../theme';
 import { TimerTray } from '../timers/TimerTrayView';
 import { useTimers } from '../timers/TimerProvider';
 import { timerButtonFor } from '../timers/timerTray';
+import { TimelineBoard } from '../timeline/TimelineBoard';
+import {
+  actionsForStart,
+  applyTimerDone,
+  progressFor,
+  recordStart,
+  TIMELINE_REFRESH_MS,
+  timelineView,
+} from '../timeline/timelineView';
 import { readSteps } from './recipeSteps';
+
+type CookTab = 'steps' | 'timeline';
+
+const TABS: Array<{ value: CookTab; label: string }> = [
+  { value: 'steps', label: 'Étapes' },
+  { value: 'timeline', label: 'Frise' },
+];
 
 /**
  * Ce qui se lit comme une durée ou une température dans une instruction.
@@ -95,15 +114,22 @@ export function CookMode({ session: initial, initialStep }: { session: CookingSe
   const [session, setSession] = useState(initial);
   const [showIngredients, setShowIngredients] = useState(false);
   const [saveError, setSaveError] = useState(false);
+  const [tab, setTab] = useState<CookTab>('steps');
+  const [now, setNow] = useState(() => Date.now());
 
   const latest = useRef(initial);
   const saving = useRef<Promise<unknown>>(Promise.resolve());
   const scroller = useRef<ScrollView>(null);
   const tops = useRef<Record<number, number>>({});
   const scrolledTo = useRef<number | null>(null);
+  /** Vrai pendant un appui dans la frise : l'heure n'avance pas, les blocs ne bougent pas sous le doigt. */
+  const pressing = useRef(false);
+  /** Les minuteurs finis déjà reportés sur la session : une fin ne coche qu'une fois. */
+  const handledTimers = useRef(new Set<string>());
 
   const recipe = session.recipe;
-  const steps = useMemo(() => readSteps(recipe).steps, [recipe]);
+  const read = useMemo(() => readSteps(recipe), [recipe]);
+  const steps = read.steps;
   const total = steps.length;
   const completed = steps.filter((_, position) => session.stepsDone.includes(position)).length;
 
@@ -121,17 +147,73 @@ export function CookMode({ session: initial, initialStep }: { session: CookingSe
     if (initialStep !== undefined) scrollToStep(initialStep);
   }, [initialStep]);
 
-  const toggle = (position: number) => {
-    haptics.tap();
-    const next = toggleStep(latest.current, position);
+  const commit = (next: CookingSession) => {
     latest.current = next;
     setSession(next);
+    setNow(Date.now());
     // Les enregistrements se suivent dans l'ordre des appuis : le dernier écrit est le dernier appui.
     saving.current = saving.current
       .then(() => saveSession(next))
       .then(() => setSaveError(false))
       .catch(() => setSaveError(true));
   };
+
+  const toggle = (position: number) => {
+    haptics.tap();
+    commit(toggleStep(latest.current, position));
+  };
+
+  const isTimerRunning = (position: number) =>
+    timers.some((timer) => timer.sessionId === session.id && timer.stepIndex === position && timer.state !== 'done');
+
+  /** « Commencer » : l'heure de début est notée dans la session ; une passive lance aussi son minuteur. */
+  const startStep = (position: number) => {
+    haptics.tap();
+    for (const action of actionsForStart({ ...steps[position], index: position })) {
+      if (action.kind === 'recordStart') {
+        commit(recordStart(latest.current, position, Date.now()));
+      } else if (!isTimerRunning(position)) {
+        void start({
+          sessionId: session.id,
+          stepIndex: position,
+          stepText: steps[position].text,
+          recipeName: recipe.recipeName,
+          durationMs: action.durationMs,
+        });
+      }
+    }
+  };
+
+  const markDone = (position: number) => {
+    if (!latest.current.stepsDone.includes(position)) toggle(position);
+  };
+
+  // La fin d'un minuteur coche l'étape passive qu'il chronométrait, et la frise avance.
+  useEffect(() => {
+    let next = latest.current;
+    for (const timer of timers) {
+      if (timer.sessionId !== session.id || timer.state !== 'done' || handledTimers.current.has(timer.id)) continue;
+      handledTimers.current.add(timer.id);
+      next = applyTimerDone(next, timer);
+    }
+    if (next !== latest.current) commit(next);
+    else setNow(Date.now());
+  }, [timers]);
+
+  // La frise suit l'heure : un retard (l'heure avance sans coche) repousse la fin.
+  useEffect(() => {
+    if (tab !== 'timeline') return undefined;
+    setNow(Date.now());
+    const handle = setInterval(() => {
+      if (!pressing.current) setNow(Date.now());
+    }, TIMELINE_REFRESH_MS);
+    return () => clearInterval(handle);
+  }, [tab]);
+
+  const view = useMemo(
+    () => timelineView({ steps: read, progress: progressFor(session, total, timers), now }),
+    [read, session, total, timers, now],
+  );
 
   const close = () => {
     if (router.canGoBack()) router.back();
@@ -179,6 +261,27 @@ export function CookMode({ session: initial, initialStep }: { session: CookingSe
         <TimerTray alwaysShowNotice />
       </ScrollView>
 
+      <View style={styles.tabs} accessibilityRole="tablist">
+        {TABS.map((option) => {
+          const selected = option.value === tab;
+          return (
+            <Pressable
+              key={option.value}
+              onPress={() => {
+                haptics.tap();
+                setTab(option.value);
+              }}
+              accessibilityRole="tab"
+              accessibilityState={{ selected }}
+              accessibilityLabel={option.label}
+              style={({ pressed }) => [styles.tab, selected && styles.tabSelected, pressed && !selected && styles.stepPressed]}
+            >
+              <Text style={[styles.tabLabel, selected && styles.tabLabelSelected]}>{option.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
       {saveError ? (
         <Text style={styles.saveError}>Les étapes cochées n'ont pas pu être enregistrées sur le téléphone.</Text>
       ) : null}
@@ -188,12 +291,21 @@ export function CookMode({ session: initial, initialStep }: { session: CookingSe
         contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 96 }]}
         keyboardShouldPersistTaps="handled"
       >
-        {steps.map((step, position) => {
+        {tab === 'timeline' ? (
+          <TimelineBoard
+            view={view}
+            onStart={startStep}
+            onDone={markDone}
+            onPressingChange={(value) => {
+              pressing.current = value;
+            }}
+          />
+        ) : null}
+
+        {tab === 'steps' && steps.map((step, position) => {
           const checked = session.stepsDone.includes(position);
           const button = timerButtonFor(step);
-          const running = timers.some(
-            (timer) => timer.sessionId === session.id && timer.stepIndex === position && timer.state !== 'done',
-          );
+          const running = isTimerRunning(position);
 
           return (
             <View
@@ -332,6 +444,20 @@ const styles = StyleSheet.create({
   segmentDone: { backgroundColor: thermal.safe.line },
 
   list: { paddingHorizontal: spacing.lg },
+  tabs: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingBottom: spacing.md },
+  tab: {
+    flex: 1,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  tabSelected: { backgroundColor: colors.ink, borderColor: colors.ink },
+  tabLabel: { fontFamily: font.sansSemiBold, fontSize: 22, lineHeight: 28, color: colors.ink },
+  tabLabelSelected: { color: colors.onInk },
   step: {
     backgroundColor: colors.surface,
     borderWidth: 1,
