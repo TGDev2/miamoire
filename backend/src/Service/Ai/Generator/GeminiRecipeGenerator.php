@@ -128,6 +128,12 @@ class GeminiRecipeGenerator implements RecipeGeneratorInterface
         return $clone;
     }
 
+    /** Le niveau de réflexion que generate() enverra, choisi par withThinkingLevel() ; null : aucun. */
+    public function selectedThinkingLevel(): ?string
+    {
+        return $this->thinkingLevel;
+    }
+
     /** Vrai si le dernier generate() a dû rejouer sa requête sans niveau de réflexion. */
     public function thinkingLevelRefused(): bool
     {
