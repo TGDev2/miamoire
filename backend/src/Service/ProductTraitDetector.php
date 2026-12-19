@@ -19,6 +19,15 @@ use App\Enum\ProductTrait;
 class ProductTraitDetector
 {
     /**
+     * Ce qui ne désigne qu'une conserve : « bocal » et « en boîte » nomment aussi
+     * des œufs, un camembert ou un foie gras mi-cuit. « CONS.THON » est
+     * l'abréviation d'un ticket de caisse ; « consommé » ne la contient pas.
+     *
+     * @var list<string>
+     */
+    public const UNAMBIGUOUS_CANNED_PATTERNS = ['\bconserve\b', '\bconserves\b', '\bappertise', '\bcons\b'];
+
+    /**
      * Expressions cherchées dans le libellé normalisé (sans accent, minuscules).
      * Les frontières de mot évitent « biscuit » → cuit ou « sucre » → sucré.
      *
@@ -27,7 +36,7 @@ class ProductTraitDetector
     private const PATTERNS = [
         // « boîte » seul est écarté : une « boîte de 6 œufs » n'est pas une conserve.
         // « CONS.THON », « POISSON PANE SURG » : les abréviations d'un ticket de caisse.
-        'canned' => ['\bconserve\b', '\bconserves\b', '\bappertise', '\bbocal\b', '\ben boite\b', '\bcons\b'],
+        'canned' => [...self::UNAMBIGUOUS_CANNED_PATTERNS, '\bbocal\b', '\ben boite\b'],
         'frozen' => ['\bsurgele', '\bcongele', '\bsurg\b', '\bsgl\b'],
         'dried' => ['\bdeshydrate', '\blyophilise', '\bseche\b', '\bseches\b'],
         'peeled' => ['\bepluche', '\bpele\b', '\bpeles\b', '\bpelee', '\bsans peau\b', '\bemonde'],

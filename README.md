@@ -142,6 +142,15 @@ que soit le légume. `GET /products/shelf-life` prévisualise l'estimation **ave
 justification** — une estimation qu'on ne peut pas discuter finirait par n'être crue
 par personne.
 
+Au placard, une conserve désignée sans ambiguïté — « conserve », « appertisé »,
+l'abréviation « CONS » d'un ticket — prend la durée d'une conserve, même si son nom
+est celui d'un aliment frais : des haricots verts en conserve ne sont plus « à
+vérifier » cinq jours après l'achat. « bocal » et « en boîte » ne suffisent pas (œufs
+en boîte, camembert en boîte, foie gras mi-cuit en bocal), pas plus que « sec » ou
+« séché » (saucisse sèche) : c'est la durée de l'aliment qui s'applique. Au
+réfrigérateur et au congélateur, rien ne change, et la date reste marquée comme
+estimée.
+
 ### The freezer stops the clock
 
 A lot in the freezer keeps its printed date, and that date stops being a
