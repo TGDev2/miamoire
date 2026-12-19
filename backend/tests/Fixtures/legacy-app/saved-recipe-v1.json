@@ -1,0 +1,29 @@
+{
+  "recipeName": "Omelette aux pommes de terre",
+  "feasibility": "adapted",
+  "servings": 2,
+  "preparationTime": 30,
+  "summary": "Une omelette épaisse aux pommes de terre, sans oignon.",
+  "includesSideDish": false,
+  "utensils": ["Poêle", "Saladier"],
+  "ingredientsFromInventory": [
+    { "label": "Œufs", "quantity": 4, "unit": "piece", "essential": true, "key": "oeuf" },
+    { "label": "Pommes de terre", "quantity": 300, "unit": "g", "essential": true, "key": "pomme-de-terre" }
+  ],
+  "missingIngredients": [
+    { "label": "Persil", "quantity": 10, "unit": "g", "essential": false }
+  ],
+  "substitutions": [
+    { "original": "Oignon", "replacedBy": "Rien", "reason": "Pas d'oignon en stock." }
+  ],
+  "steps": [
+    "Éplucher les pommes de terre et les couper en fines rondelles.",
+    "Les cuire 15 minutes à la poêle dans un peu d'huile.",
+    "Battre les œufs avec une pincée de sel.",
+    "Verser les œufs sur les pommes de terre et cuire 5 minutes à feu doux."
+  ],
+  "stockConsumptionProposal": [
+    { "key": "oeuf", "label": "Œufs", "quantity": 4, "unit": "piece" },
+    { "key": "pomme-de-terre", "label": "Pommes de terre", "quantity": 300, "unit": "g" }
+  ]
+}
