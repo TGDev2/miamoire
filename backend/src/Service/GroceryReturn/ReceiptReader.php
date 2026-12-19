@@ -65,7 +65,7 @@ final class ReceiptReader
 
         $raw = $generator->generate(
             self::systemPrompt(),
-            sprintf(self::USER_TEXT, $count, $count > 1 ? 's' : ''),
+            self::userText($count),
             ReceiptSchema::definition(),
             $images,
         );
@@ -244,7 +244,13 @@ final class ReceiptReader
         return false !== $date ? $date : null;
     }
 
-    private static function systemPrompt(): string
+    /** The message sent with the photos; public so the chain check sends the same one. */
+    public static function userText(int $count): string
+    {
+        return sprintf(self::USER_TEXT, $count, $count > 1 ? 's' : '');
+    }
+
+    public static function systemPrompt(): string
     {
         return <<<'TXT'
             Tu lis la photo d'un ticket de caisse d'un magasin alimentaire français et tu en transcris les lignes d'articles.
