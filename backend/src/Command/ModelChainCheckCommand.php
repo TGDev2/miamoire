@@ -34,10 +34,10 @@ use Symfony\Component\Console\Style\SymfonyStyle;
  *
  *     php bin/console app:model-chain:check [--task=recipes|receipts]
  */
-#[AsCommand(
-    name: 'app:model-chain:check',
-    description: 'Essaie chaque modèle de chaque chaîne sur un cas d\'essai et dit lequel répond.',
-)]
+// La description se règle dans configure() : déclarée dans l'attribut, Symfony
+// enveloppe la commande dans un LazyCommand, que le noyau renvoie à la place de
+// cette classe.
+#[AsCommand(name: 'app:model-chain:check')]
 class ModelChainCheckCommand extends Command
 {
     private const TITLES = [
@@ -55,7 +55,9 @@ class ModelChainCheckCommand extends Command
 
     protected function configure(): void
     {
-        $this->addOption('task', null, InputOption::VALUE_REQUIRED, 'La chaîne à essayer : recipes ou receipts (les deux si absent)');
+        $this
+            ->setDescription('Essaie chaque modèle de chaque chaîne sur un cas d\'essai et dit lequel répond.')
+            ->addOption('task', null, InputOption::VALUE_REQUIRED, 'La chaîne à essayer : recipes ou receipts (les deux si absent)');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
