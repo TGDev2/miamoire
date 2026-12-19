@@ -751,9 +751,10 @@ de l'API Interactions) : `GEMINI_RECIPE_THINKING` et `GEMINI_RECEIPT_THINKING`
 acceptent `minimal`, `low`, `medium`, `high` ou `xhigh` ; vide, le modèle garde
 son niveau par défaut. Plus le niveau est haut, plus la réponse est réfléchie et
 lente : les tickets restent bas, les recettes un cran au-dessus, sans approcher
-le délai de 90 s du connecteur — une réponse coupée par ce délai fait passer au
-modèle suivant. Un modèle qui refuse le niveau demandé est rejoué une fois sans
-niveau plutôt que perdu.
+le délai par tentative (`MODEL_ATTEMPT_TIMEOUT`, voir « Le temps de réponse »
+plus bas) — une réponse coupée par ce délai fait passer au modèle suivant. Un
+modèle qui refuse le niveau demandé est rejoué une fois sans niveau plutôt que
+perdu.
 
 Les valeurs de `backend/.env`, retenues par le contrôle de chaîne du 19/12/2026
 et la décision du même jour pour les tickets (voir plus bas) :
@@ -770,6 +771,36 @@ GEMINI_MODEL=gemini-3.6-flash,gemini-3.5-flash-lite
 Une valeur définie chez l'hébergeur (variable d'environnement, sur Render par
 exemple) l'emporte toujours sur `backend/.env` et `backend/.env.local` : c'est là
 que se règle la production, sans reconstruire l'image.
+
+**Le temps de réponse.** Deux réglages, en secondes, bornent la chaîne.
+`MODEL_ATTEMPT_TIMEOUT` est le délai d'une tentative ; `MODEL_CHAIN_BUDGET` est le
+budget total d'une demande de recettes ou d'une lecture de ticket. Une tentative
+n'est lancée que si elle peut finir dans le budget restant : sinon la chaîne
+s'arrête sans l'essayer. Le 503 qui en résulte distingue le quota de la
+saturation par le message de la dernière tentative, ajoute « Le temps de réponse
+est écoulé avant l'option de secours suivante. » quand c'est le budget qui a
+arrêté la chaîne, et renvoie aux recettes enregistrées.
+
+Les valeurs par défaut viennent des latences mesurées par le contrôle de chaîne
+du 19/12/2026 : recettes à effort `medium` en 21,1 s (`gemini-helium`) et 30,6 s
+(`gemini-3.6-flash`), tickets à effort `low` en 8,1 s (`gemini-3.5-flash-lite`).
+45 s par tentative, c'est environ 1,5 fois la plus lente réponse mesurée
+(45 / 30,6 ≈ 1,47) ; 90 s au total, c'est deux tentatives complètes, soit les deux
+modèles de chaque chaîne par défaut. Ces 90 s laissent 30 s de marge sous les
+120 s de `max_execution_time` (`backend/docker/php.ini`) et sous le délai de 120 s
+du client mobile : l'incident du 19/12/2026 (trois modèles, 90 s de silence,
+requête tuée à 120 s par PHP au lieu du 503) ne peut plus se produire, la chaîne
+s'arrête alors en 503 vers 46 s.
+
+```dotenv
+MODEL_ATTEMPT_TIMEOUT=45
+MODEL_CHAIN_BUDGET=90
+```
+
+Limite de Claude : la chaîne ne lance une tentative Claude que si elle peut finir
+dans le budget, mais le SDK n'applique aucun délai à l'appel lui-même. Claude
+est éteint par défaut. Enfin, `app:model-chain:check` applique le délai par
+tentative mais pas le budget total.
 
 C'est ce qui rend le secours gratuit possible : le palier gratuit de Gemini
 compte ses quotas **par projet et par modèle** — le corps du 429 le dit lui-même
@@ -870,7 +901,7 @@ son 503 « forte demande » ci-dessus était une saturation passagère, refusée
 0,9 s, donc sans coût pour l'utilisateur, et `gemini-3.5-flash-lite` prend le
 relais. `gemini-4-hydrogen` et `gemini-3.8-flash` restent hors des chaînes par
 défaut ; un modèle écarté revient dès qu'un contrôle le montre conforme. Les recettes restent à `medium` : le plus lent a répondu en 30,6 s,
-loin du délai de 90 s. `high` n'a jamais été mesuré : pour l'essayer,
+loin du délai de 45 s par tentative. `high` n'a jamais été mesuré : pour l'essayer,
 `GEMINI_RECIPE_THINKING=high` puis `php bin/console app:model-chain:check
 --task=recipes`, soit une requête par modèle de recettes.
 
@@ -961,6 +992,8 @@ Quelle que soit la plateforme, la marche à suivre est la même :
 | `GEMINI_RECEIPT_MODEL` | `gemini-3.6-flash,gemini-3.5-flash-lite` — les modèles de la lecture des tickets, dans l'ordre ; vide = `GEMINI_MODEL` |
 | `GEMINI_RECIPE_THINKING` | `medium` — le niveau de réflexion des recettes |
 | `GEMINI_RECEIPT_THINKING` | `low` — le niveau de réflexion des tickets |
+| `MODEL_ATTEMPT_TIMEOUT` | `45` — le délai d'une tentative, en secondes ; facultative (défaut de `backend/.env`) |
+| `MODEL_CHAIN_BUDGET` | `90` — le budget total d'une demande de recettes ou d'un ticket, en secondes ; facultative (défaut de `backend/.env`) |
 | `ANTHROPIC_MODEL` | facultative (défaut `claude-opus-5-5`) : le modèle du secours payant ; Claude reste éteint tant qu'`ANTHROPIC_API_KEY` n'est pas définie |
 | `PORT` | imposé par la plateforme, repli `8080` |
 

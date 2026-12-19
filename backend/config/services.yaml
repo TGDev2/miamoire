@@ -65,6 +65,13 @@ services:
     # L'horloge de la chaîne de modèles : monotone en service, factice dans les tests.
     App\Service\Ai\Generator\ChainClock: '@App\Service\Ai\Generator\SystemChainClock'
 
+    # Pas de processeur `float:` : une valeur invalide doit retomber sur le défaut
+    # avec un avertissement (règle de ModelTimeBudget), pas casser le conteneur.
+    App\Service\Ai\Generator\ModelTimeBudget:
+        arguments:
+            $attemptTimeout: '%env(MODEL_ATTEMPT_TIMEOUT)%'
+            $chainBudget: '%env(MODEL_CHAIN_BUDGET)%'
+
     # `defined:` ne lève jamais d'exception : une absence se lit comme `false`,
     # jamais comme un conteneur qui refuse de se construire.
     App\Command\ConfigCheckCommand:
