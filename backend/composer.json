@@ -11,7 +11,7 @@
         "doctrine/doctrine-bundle": "^2.19",
         "doctrine/doctrine-migrations-bundle": "^3.7",
         "doctrine/orm": "^3.6",
-        "guzzlehttp/guzzle": "^8.0",
+        "guzzlehttp/guzzle": "^8.8.1",
         "nelmio/cors-bundle": "^2.6",
         "symfony/console": "7.4.*",
         "symfony/dotenv": "7.4.*",
