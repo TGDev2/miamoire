@@ -14,7 +14,7 @@
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 
-import type { Timer } from './timerRules';
+import { timersToReschedule, type Timer } from './timerRules';
 
 export const TIMER_CHANNEL_ID = 'timer';
 
@@ -140,6 +140,25 @@ export async function syncTimerNotification(timer: Timer, now: number = Date.now
 
   await Notifications.scheduleNotificationAsync(timerNotificationRequest(timer));
   return true;
+}
+
+/**
+ * Reprogramme la notification de chaque minuteur en cours, à l'ouverture et au
+ * retour au premier plan : un arrêt forcé efface les alarmes, pas les minuteurs
+ * enregistrés. Ne demande aucune autorisation : sans elle, rien n'est programmé.
+ */
+export async function rescheduleTimerNotifications(timers: Timer[], now: number = Date.now()): Promise<void> {
+  const pending = timersToReschedule(timers, now);
+  if (pending.length === 0) return;
+
+  const status = await readTimerAlertStatus();
+  if (!status.notificationsGranted) return;
+
+  await ensureTimerChannel();
+  for (const timer of pending) {
+    await cancelTimerNotification(timer);
+    await Notifications.scheduleNotificationAsync(timerNotificationRequest(timer));
+  }
 }
 
 /** Retire toutes les notifications de minuteur programmées, et elles seules. */

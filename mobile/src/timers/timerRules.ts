@@ -137,7 +137,16 @@ export function settleTimers(timers: Timer[], now: number): Timer[] {
   );
 }
 
-const isFiniteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+/**
+ * Les minuteurs dont la notification doit exister : en cours, échéance à venir.
+ * Android efface les alarmes d'une application arrêtée de force ; le minuteur,
+ * lui, est enregistré, et sa notification se reprogramme à la réouverture.
+ */
+export function timersToReschedule(timers: Timer[], now: number): Timer[] {
+  return timers.filter((timer) => timer.state === 'running' && timer.endsAt > now);
+}
+
+const isFiniteNumber =(value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
 function isTimer(value: unknown): value is Timer {
   if (value === null || typeof value !== 'object') return false;

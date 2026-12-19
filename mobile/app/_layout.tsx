@@ -24,6 +24,7 @@ import { RecipeProvider } from '../src/recipes/RecipeContext';
 import { SessionProvider, useSession } from '../src/session/SessionContext';
 import { ShoppingSessionProvider } from '../src/shopping/ShoppingSessionContext';
 import { colors, font } from '../src/theme';
+import { rescheduleTimerNotifications } from '../src/timers/timerNotifications';
 import { settleTimers } from '../src/timers/timerRules';
 import { updateTimers } from '../src/timers/timerStore';
 
@@ -169,9 +170,12 @@ function TimerSettling() {
       updateTimers((timers) => {
         const settled = settleTimers(timers, Date.now());
         return settled.some((timer, index) => timer.state !== timers[index].state) ? settled : timers;
-      }).catch(() => {
-        // Un stockage illisible ne doit pas empêcher d'utiliser l'application ; rien n'est écrit.
-      });
+      })
+        // Un arrêt forcé efface les alarmes : les minuteurs en cours retrouvent ici leur notification.
+        .then((timers) => rescheduleTimerNotifications(timers))
+        .catch(() => {
+          // Un stockage illisible ne doit pas empêcher d'utiliser l'application ; rien n'est écrit.
+        });
     };
 
     settle();
