@@ -26,20 +26,7 @@ final class ModelTimeBudgetDefaultsTest extends KernelTestCase
 
     protected function tearDown(): void
     {
-        foreach ($this->saved as $name => $before) {
-            if (null === $before['server']) {
-                unset($_SERVER[$name]);
-            } else {
-                $_SERVER[$name] = $before['server'];
-            }
-            if (null === $before['env']) {
-                unset($_ENV[$name]);
-            } else {
-                $_ENV[$name] = $before['env'];
-            }
-        }
-        $this->saved = [];
-
+        $this->restoreEnvironment();
         self::ensureKernelShutdown();
         parent::tearDown();
     }
@@ -159,6 +146,35 @@ final class ModelTimeBudgetDefaultsTest extends KernelTestCase
         self::assertEqualsWithDelta(60.0, $budget->chainSeconds(), 0.001, 'MODEL_CHAIN_BUDGET=60 must give 60 s for the chain.');
     }
 
+    /** Après la surcharge, $_SERVER et $_ENV retrouvent leurs valeurs d'avant et un nouveau noyau revoit 45 s et 90 s. */
+    public function testTheOverrideLeavesNothingBehindInTheGlobals(): void
+    {
+        $before = [];
+        foreach ([self::ATTEMPT, self::BUDGET] as $name) {
+            $before[$name] = [array_key_exists($name, $_SERVER), $_SERVER[$name] ?? null, array_key_exists($name, $_ENV), $_ENV[$name] ?? null];
+        }
+
+        $this->setEnvironment(self::ATTEMPT, '20');
+        $this->setEnvironment(self::BUDGET, '60');
+        $overridden = $this->bootedFactoryBudget();
+        self::assertEqualsWithDelta(20.0, $overridden->attemptSeconds(), 0.001, 'MODEL_ATTEMPT_TIMEOUT=20 must give 20 s per attempt.');
+        self::assertEqualsWithDelta(60.0, $overridden->chainSeconds(), 0.001, 'MODEL_CHAIN_BUDGET=60 must give 60 s for the chain.');
+
+        $this->restoreEnvironment();
+        self::ensureKernelShutdown();
+
+        foreach ($before as $name => [$hadServer, $server, $hadEnv, $env]) {
+            self::assertSame($hadServer, array_key_exists($name, $_SERVER), sprintf('$_SERVER[%s] presence was not restored.', $name));
+            self::assertSame($server, $_SERVER[$name] ?? null, sprintf('$_SERVER[%s] was not restored.', $name));
+            self::assertSame($hadEnv, array_key_exists($name, $_ENV), sprintf('$_ENV[%s] presence was not restored.', $name));
+            self::assertSame($env, $_ENV[$name] ?? null, sprintf('$_ENV[%s] was not restored.', $name));
+        }
+
+        $restored = $this->bootedFactoryBudget();
+        self::assertEqualsWithDelta(45.0, $restored->attemptSeconds(), 0.001, 'After the override, a new kernel must see 45 s per attempt again.');
+        self::assertEqualsWithDelta(90.0, $restored->chainSeconds(), 0.001, 'After the override, a new kernel must see 90 s for the chain again.');
+    }
+
     // --- witnesses: each reader answers yes on what the repository already contains -----------
 
     public function testWitnessTheEnvironmentReadersFindWhatAlreadyExists(): void
@@ -232,6 +248,23 @@ final class ModelTimeBudgetDefaultsTest extends KernelTestCase
         );
 
         return $budget;
+    }
+
+    private function restoreEnvironment(): void
+    {
+        foreach ($this->saved as $name => $before) {
+            if (null === $before['server']) {
+                unset($_SERVER[$name]);
+            } else {
+                $_SERVER[$name] = $before['server'];
+            }
+            if (null === $before['env']) {
+                unset($_ENV[$name]);
+            } else {
+                $_ENV[$name] = $before['env'];
+            }
+        }
+        $this->saved = [];
     }
 
     private function setEnvironment(string $name, string $value): void
