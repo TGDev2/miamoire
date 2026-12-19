@@ -254,7 +254,7 @@ class RecipeSuggestionService
         ['payload' => $payload, 'systemPrompt' => $systemPrompt] = $this->prepare($household, $request);
         $data = json_encode(self::markExpired($payload), \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES);
         $importScope = self::importScope();
-        $importBlock = RecipeImportFormat::instructions();
+        $answerFormat = self::answerFormat();
 
         return <<<PROMPT
             L'assistant culinaire de mon application de gestion de stock alimentaire ne répond
@@ -308,14 +308,12 @@ class RecipeSuggestionService
             - À acheter (`missingIngredients`), seulement s'il y en a.
             - Remplacements (`substitutions`), seulement s'il y en a.
             - Ustensiles (`utensils`).
-            - Étapes (`steps`), numérotées.
+            - Étapes (`steps`).
             - À retirer du stock (`stockConsumptionProposal`) : chaque aliment de mon stock
               réellement consommé, nommé par son libellé `ingredient`, avec la quantité dans
               l'unité de l'inventaire.
 
-            BLOC D'IMPORT
-
-            {$importBlock}
+            {$answerFormat}
 
             Après les trois recettes, termine par « Aliments à date dépassée non utilisés » :
             chaque aliment dont une part porte `expired` à true — ceux-là seulement — et
@@ -353,7 +351,7 @@ class RecipeSuggestionService
         ]), \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES);
         $importScope = self::importScope();
         $consumptionRules = self::consumptionRules();
-        $importBlock = RecipeImportFormat::instructions();
+        $answerFormat = self::answerFormat();
 
         return <<<PROMPT
             Voici une recette de mon application de gestion de stock alimentaire
@@ -381,17 +379,36 @@ class RecipeSuggestionService
             ===== FORMAT DE RÉPONSE =====
 
             Réponds par la recette modifiée, en français : en texte lisible (Markdown accepté)
-            — titre, résumé, ingrédients de mon stock, à acheter, ustensiles, étapes
-            numérotées, à retirer du stock — suivie de son bloc d'import. Hors du bloc
+            — titre, résumé, ingrédients de mon stock, à acheter, ustensiles, étapes,
+            à retirer du stock — suivie de son bloc d'import. Hors du bloc
             d'import, aucun JSON. Si ma demande ci-dessous est vide, demande-moi ce que je
             veux changer, sans réécrire la recette.
+
+            {$answerFormat}
+
+            MA DEMANDE DE MODIFICATION :
+            PROMPT;
+    }
+
+    /**
+     * How the steps of an answer are written, then the import block: the same
+     * words for both prompts that leave the app. Pure: no household, no database.
+     */
+    public static function answerFormat(): string
+    {
+        $importBlock = RecipeImportFormat::instructions();
+
+        return <<<TEXT
+            Étapes : une seule action par étape, en phrase courte, sans en sauter aucune.
+            Dans le bloc d'import, chaque étape est un objet aux six champs (`text`,
+            `minutes`, `attention`, `after`, `equipment`, `ovenTemperature`) et chaque épice
+            un objet aux sept champs (`label`, `key`, `amount`, `measure`, `step`,
+            `technique`, `how`), décrits ci-dessous.
 
             BLOC D'IMPORT
 
             {$importBlock}
-
-            MA DEMANDE DE MODIFICATION :
-            PROMPT;
+            TEXT;
     }
 
     /**
@@ -996,10 +1013,19 @@ class RecipeSuggestionService
             13. Les trois recettes renvoyées doivent différer entre elles de technique et de
                 format (four/poêle/cocotte/cru/vapeur, plat unique/tarte/soupe/salade…) :
                 jamais trois variantes du même plat, même avec des ingrédients différents.
-            14. Rédige des étapes précises et actionnables : température du four en °C,
-                durée de cuisson ou de repos, taille de découpe, indice visuel de cuisson.
-                Une étape comme « faites cuire » sans aucune de ces précisions n'est pas
-                assez concrète.
+            14. Une seule action par étape, en phrase courte : n'en saute aucune, mais
+                n'en regroupe jamais deux. Chaque étape est précise et actionnable :
+                température du four en °C, durée de cuisson ou de repos, taille de
+                découpe, indice visuel de cuisson — « faites cuire » seul ne suffit pas.
+                Chaque étape de `steps` est un objet : `text` = la phrase ;
+                `minutes` = sa durée réelle, 0 quand l'étape n'a pas de durée ;
+                `attention` = `active` quand le cuisinier est occupé, `passive` seulement
+                quand cela se fait seul (cuisson au four, repos, mijotage sans
+                surveillance) ; `after` = les numéros (à partir de 1) des étapes à finir
+                avant, seulement les vraies dépendances : deux préparations
+                indépendantes n'en ont pas entre elles ; `equipment` = `oven`,
+                `microwave` ou `blender` quand l'étape les occupe, sinon `none` ;
+                `ovenTemperature` = en °C pour le four, 0 sinon. Déclare-les honnêtement.
             15. La forme d'un aliment ne s'invente JAMAIS. Quand `cut` est présent, il
                 fait loi : `strips` ne devient pas une escalope, `slices` ne se retaille
                 pas, `ground` ne se grille pas en pièce. Quand `cut` est absent, tu as
@@ -1041,7 +1067,7 @@ class RecipeSuggestionService
             {$gear}{$imposed}{$wished}{$composition}{$safety}{$recentAvoidance}
             {$consumptionRules}
 
-            Rédige des étapes concises mais concrètes (voir règle 14).
+            Une action par étape, courte mais concrète, avec ses champs (voir règle 14).
             PROMPT;
     }
 
