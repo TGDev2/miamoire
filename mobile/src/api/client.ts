@@ -25,6 +25,7 @@ import type {
   ProductTraitValue,
   ProductVariant,
   QuickConsumeCandidate,
+  SpiceLevelValue,
   Recipe,
   RecipeImportResponse,
   RecipePlan,
@@ -291,8 +292,12 @@ export interface CreateStockItemInput {
   brand?: string;
   category?: string;
   numberOfPackages: number;
-  quantityPerPackage: number;
-  unit: Unit;
+  /** Omise avec `spiceLevel` : le serveur choisit la taille du pot. */
+  quantityPerPackage?: number;
+  /** Omise avec `spiceLevel` : le pot suit l'unité de l'aliment. */
+  unit?: Unit;
+  /** Un pot d'épice se saisit par son niveau, sans poids. */
+  spiceLevel?: SpiceLevelValue;
   storageLocation: string;
   expirationDate?: string | null;
   estimateExpiration?: boolean;

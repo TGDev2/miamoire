@@ -95,6 +95,8 @@ export interface RecipePlan {
   /** Les exclusions strictes réellement confrontées à la composition des produits. */
   checkedExclusions: string[];
   evaluatedAt: string;
+  /** Absent d'un ancien serveur et d'une recette sans épices. */
+  spiceAdvice?: SpiceAdviceLine[];
 }
 
 /** D'où vient une information : ce que quelqu'un a choisi prime sur ce qu'une machine a déduit. */
@@ -256,6 +258,38 @@ export interface StockItem {
   updatedAt: string;
   /** Renseigné sur la fiche d'un lot uniquement. */
   siblings?: SiblingLot[];
+  /** Un pot d'épice se lit à son niveau, pas en grammes ; `null` pour tout autre aliment. */
+  spice?: StockSpice | null;
+}
+
+/** Les cinq niveaux qu'on peut choisir pour réajuster un pot d'épice (« Vide » se lit seulement). */
+export type SpiceLevelValue = 'full' | 'three_quarters' | 'half' | 'quarter' | 'almost_empty';
+
+/** Un pot d'épice tel que le serveur le lit : son niveau, calculé depuis les quantités du lot. */
+export interface StockSpice {
+  id: string;
+  kind: 'spice' | 'herb' | 'blend';
+  level: SpiceLevelValue | 'empty';
+  levelLabel: string;
+}
+
+/** Une épice que le serveur sait reconnaître (`/api/reference`). */
+export interface ReferenceSpice {
+  id: string;
+  label: string;
+  synonyms: string[];
+  kind: 'spice' | 'herb' | 'blend';
+}
+
+/** Ce que le code dit de l'une des épices d'un plat au moment du plan : jamais enregistré. */
+export interface SpiceAdviceLine {
+  label: string;
+  key: string;
+  inStock: boolean;
+  level: SpiceLevelValue | 'empty' | null;
+  pairsWith: string[];
+  /** Prise dans le stock du foyer : une épice non vide et non exclue. */
+  substitute: { key: string; label: string; level: SpiceLevelValue | 'empty' } | null;
 }
 
 /** Pourquoi un lot est proposé à « Vérifier mon stock ». */
@@ -425,6 +459,10 @@ export interface Reference {
   units: Array<ReferenceOption & { family: UnitFamily; isDiscrete: boolean }>;
   storageLocations: ReferenceOption[];
   fillLevels: Array<ReferenceOption & { ratio: number | null }>;
+  /** Les niveaux réglables d'un pot d'épice, du plein au presque vide. */
+  spiceLevels?: Array<ReferenceOption & { value: SpiceLevelValue; ratio: number | null }>;
+  /** Les épices que le serveur reconnaît dans un libellé saisi. */
+  spices?: ReferenceSpice[];
   productTraits: Array<ReferenceOption & { value: ProductTraitValue }>;
   /** La liste complète, pour l'écran de correction. */
   productCuts: Array<ReferenceOption & { value: ProductCutValue }>;
