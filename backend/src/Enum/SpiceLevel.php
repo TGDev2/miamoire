@@ -53,6 +53,26 @@ enum SpiceLevel: string
     }
 
     /**
+     * The level of a spice kept in several lots: what remains of all of them
+     * over what they held, in the base unit of their family. Empty without lots.
+     *
+     * @param list<StockItem> $lots
+     */
+    public static function ofLots(array $lots): self
+    {
+        $initial = 0.0;
+        $remaining = 0.0;
+
+        foreach ($lots as $lot) {
+            $factor = $lot->getUnit()->factorToBase();
+            $initial += $lot->getInitialQuantity() * $factor;
+            $remaining += $lot->getRemainingQuantity() * $factor;
+        }
+
+        return self::fromRatio($initial > 0 ? $remaining / $initial : 0.0);
+    }
+
+    /**
      * Les niveaux qu'on peut choisir pour réajuster un pot.
      *
      * « Vide » n'en fait pas partie : un pot vide se termine, il ne se règle pas.

@@ -55,6 +55,39 @@ class StockMovementRepository extends ServiceEntityRepository
     }
 
     /**
+     * For each variant of the household, the date of its latest consumption by
+     * a recipe confirmation since `$since` — one query for the whole household.
+     *
+     * @return array<string, \DateTimeImmutable> variant id => latest recipe use
+     */
+    public function findLastRecipeUseByVariant(Household $household, \DateTimeImmutable $since): array
+    {
+        /** @var list<array{variantId: string, lastUsedAt: string}> $rows */
+        $rows = $this->createQueryBuilder('m')
+            ->select('IDENTITY(s.variant) AS variantId', 'MAX(m.createdAt) AS lastUsedAt')
+            ->join('m.stockItem', 's')
+            ->join('m.operation', 'o')
+            ->andWhere('s.household = :household')
+            ->andWhere('m.type = :type')
+            ->andWhere('o.type = :recipeType')
+            ->andWhere('m.createdAt >= :since')
+            ->groupBy('s.variant')
+            ->setParameter('household', $household->getId(), 'uuid')
+            ->setParameter('type', MovementType::Consumption)
+            ->setParameter('recipeType', StockOperationType::RecipeConfirmation)
+            ->setParameter('since', $since)
+            ->getQuery()
+            ->getArrayResult();
+
+        $uses = [];
+        foreach ($rows as $row) {
+            $uses[(string) $row['variantId']] = new \DateTimeImmutable((string) $row['lastUsedAt']);
+        }
+
+        return $uses;
+    }
+
+    /**
      * Les mouvements de consommation réelle depuis `$since`, par variante — la matière
      * première de {@see \App\Service\Shopping\ConsumptionRateEstimator}.
      *
