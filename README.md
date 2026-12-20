@@ -371,6 +371,13 @@ la même clé rejouée avec un autre document est refusée. Le plan de préparat
 la même règle : une épice entamée ne met pas la recette « à acheter », une épice vide
 est signalée sans changer le statut.
 
+Sur le téléphone, un pot d'épice se lit à son **niveau** (jauge de cinq segments, « Niveau :
+Moitié »), jamais en grammes ; la fiche propose cinq puces pour le réajuster d'un appui, et la
+saisie d'un libellé reconnu comme épice remplace le champ quantité par ces puces (« Plein » par
+défaut). La fiche d'une recette v2 a une section « Épices du plat » (dose, moment, geste, niveau,
+substitut du stock, associations) et le mode cuisine affiche la dose et le geste à l'étape où
+l'épice entre (`mobile/src/spices/spiceDisplay.ts`).
+
 ### Imposer un aliment
 
 On peut désigner **un** aliment de l'inventaire que les trois recettes devront
