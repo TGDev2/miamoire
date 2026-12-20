@@ -44,7 +44,13 @@ final class RecipeImportFormat
         'substitutions' => [
             ['original' => 'Crème', 'replacedBy' => 'Lait', 'reason' => 'Pas de crème en stock.'],
         ],
-        'steps' => ['Première étape.', 'Deuxième étape.'],
+        'steps' => [
+            ['text' => 'Une seule action.', 'minutes' => 5, 'attention' => 'active', 'after' => [], 'equipment' => 'none', 'ovenTemperature' => 0],
+            ['text' => 'Une action qui se fait seule.', 'minutes' => 20, 'attention' => 'passive', 'after' => [1], 'equipment' => 'oven', 'ovenTemperature' => 180],
+        ],
+        'spices' => [
+            ['label' => 'Cumin moulu', 'key' => '', 'amount' => 0.5, 'measure' => 'teaspoon', 'step' => 1, 'technique' => 'bloom_in_fat', 'how' => 'Une phrase courte.'],
+        ],
         'stockConsumptionProposal' => [
             ['key' => self::EXAMPLE_KEY, 'label' => 'Libellé « ingredient » des données', 'quantity' => 200, 'unit' => 'g'],
         ],
@@ -64,6 +70,10 @@ final class RecipeImportFormat
             RecipeSchema::FEASIBILITY_ADAPTED,
             RecipeSchema::FEASIBILITY_NEEDS_SHOPPING,
         ]);
+        $attentions = implode(', ', RecipeSchema::ATTENTIONS);
+        $equipments = implode(', ', RecipeSchema::EQUIPMENTS);
+        $measures = implode(', ', RecipeSchema::MEASURES);
+        $techniques = implode(', ', RecipeSchema::TECHNIQUES);
         $example = self::exampleJson();
 
         return <<<TEXT
@@ -80,6 +90,14 @@ final class RecipeImportFormat
               unité de la même famille (g et kg, ml, cl et l).
             - `feasibility` : {$feasibilities}.
             - `essential` : false pour un ingrédient facultatif.
+            - `steps` : une action par étape, écrite une seule fois, dans `text`. `minutes` :
+              sa durée (0 = aucune). `attention` : {$attentions} (passive = cela se fait seul,
+              avec minutes > 0). `after` : les numéros (à partir de 1) des étapes à finir avant.
+              `equipment` : {$equipments}. `ovenTemperature` : en °C, 0 hors du four.
+            - `spices` : les épices, [] s'il n'y en a pas. `key` : la `key` des données si
+              l'épice est dans mon stock, sinon "". `amount` + `measure` ({$measures}) :
+              0.25 ou 0.5 pour un quart ou une demi-cuillère. `step` : le numéro de l'étape
+              où elle entre. `technique` : {$techniques}. `how` : une phrase courte.
             - Du JSON strict : guillemets droits, aucune virgule finale, aucun commentaire.
 
             Pendant toute la suite de notre conversation, chaque fois que tu proposes une

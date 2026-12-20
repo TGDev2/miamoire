@@ -33,10 +33,16 @@ class InventoryController extends AbstractApiController
         InventoryAggregator $aggregator,
         StockItemRepository $stockItems,
         EffectiveUseByCalculator $effectiveUseBy,
+        ApiPresenter $presenter,
     ): JsonResponse {
         $household = $context->household();
         $lines = $aggregator->aggregate($household);
         $items = $stockItems->findAvailable($household);
+
+        $lotsByVariant = [];
+        foreach ($items as $item) {
+            $lotsByVariant[(string) $item->getVariant()->getId()][] = $item;
+        }
 
         $expiringSoon = array_values(array_filter($items, static fn ($item) => $effectiveUseBy->isExpiringSoon($item)));
         $expired = array_values(array_filter($items, static fn ($item) => $effectiveUseBy->isExpired($item)));
@@ -64,6 +70,9 @@ class InventoryController extends AbstractApiController
                     'traits' => ProductTrait::toValues($line->traits),
                     // `null` : forme inconnue, jamais « entière ».
                     'cut' => $line->cut?->value,
+                    // Une épice et le niveau de ses pots, pour la jauge de la
+                    // liste du stock ; `null` pour tout le reste.
+                    'spice' => $presenter->spice($lotsByVariant[$line->variantId] ?? []),
                     'locations' => $line->locations,
                     'lotCount' => $line->lotCount,
                     // `null` quand « un exemplaire » ne désigne rien de précis :

@@ -1,0 +1,41 @@
+{
+  "recipe": {
+    "recipeName": "Poêlée de courgettes au riz",
+    "feasibility": "ready",
+    "servings": 2,
+    "preparationTime": 25,
+    "summary": "Un riz poêlé avec des courgettes, prêt en vingt-cinq minutes.",
+    "includesSideDish": false,
+    "utensils": ["Poêle", "Casserole"],
+    "ingredientsFromInventory": [
+      { "key": "riz-long", "label": "Riz long", "quantity": 150, "unit": "g", "essential": true, "assumedCut": "none" },
+      { "key": "courgette", "label": "Courgette", "quantity": 2, "unit": "piece", "essential": true, "assumedCut": "none" }
+    ],
+    "missingIngredients": [
+      { "label": "Ciboulette", "quantity": 5, "unit": "g", "essential": false }
+    ],
+    "substitutions": [
+      { "original": "Huile d'olive", "replacedBy": "Huile de tournesol", "reason": "Pas d'huile d'olive en stock." }
+    ],
+    "steps": [
+      "Cuire le riz 10 minutes dans l'eau bouillante salée.",
+      "Couper les courgettes en dés.",
+      "Faire sauter les courgettes 5 minutes à feu vif.",
+      "Ajouter le riz égoutté et mélanger."
+    ],
+    "stockConsumptionProposal": [
+      { "key": "riz-long", "label": "Riz long", "quantity": 150, "unit": "g" },
+      { "key": "courgette", "label": "Courgette", "quantity": 2, "unit": "piece" }
+    ],
+    "plan": {
+      "status": "ready",
+      "reason": null,
+      "lines": [
+        { "key": "riz-long", "label": "Riz long", "status": "ready", "detail": null },
+        { "key": "courgette", "label": "Courgette", "status": "ready", "detail": null }
+      ],
+      "checkedExclusions": [],
+      "evaluatedAt": "2026-11-20T18:42:07+01:00"
+    }
+  }
+}

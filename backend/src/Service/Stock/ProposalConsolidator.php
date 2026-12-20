@@ -102,11 +102,18 @@ class ProposalConsolidator
      * c'est une confusion, et renvoyer la réponse de l'autre geste serait pire que
      * de refuser.
      *
+     * Les doses d'épices tirées du document entrent dans l'empreinte : elles sont
+     * déduites elles aussi. Sans elles, l'empreinte est celle d'avant leur arrivée.
+     *
      * @param list<ConsumptionLine> $lines
+     * @param list<string>          $spiceSignatures
      */
-    public function hash(array $lines, ?string $recipeName): string
+    public function hash(array $lines, ?string $recipeName, array $spiceSignatures = []): string
     {
-        $signatures = array_map(static fn (ConsumptionLine $line) => $line->signature(), $lines);
+        $signatures = [
+            ...array_map(static fn (ConsumptionLine $line) => $line->signature(), $lines),
+            ...array_map(static fn (string $signature): string => 'spice:'.$signature, $spiceSignatures),
+        ];
         sort($signatures);
 
         return hash('sha256', ($recipeName ?? '').'|'.implode('|', $signatures));

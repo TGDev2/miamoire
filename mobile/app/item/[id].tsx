@@ -8,6 +8,8 @@ import { keepsOperationKey } from '../../src/api/operationKeys';
 import type { ProductCutValue, Reference, StockItem, StockMovement } from '../../src/api/types';
 import { confirmCutMerge } from '../../src/components/CutPicker';
 import { useFeedback } from '../../src/components/Feedback';
+import { SpiceGauge } from '../../src/components/SpiceGauge';
+import { ADJUSTABLE_LEVELS, levelGauge } from '../../src/spices/spiceDisplay';
 import * as haptics from '../../src/haptics';
 
 type ReferenceUnit = Reference['units'][number];
@@ -240,6 +242,10 @@ export default function StockItemScreen() {
   const isFresh = item.variant.nature === 'fresh';
 
   // Deux unités d'une même famille se convertissent ; entre familles, il faut redonner la quantité.
+  // Cinq niveaux d'un appui ; le serveur les sert, et l'application les connaît si elle parle à un ancien serveur.
+  const spiceLevelOptions =
+    reference?.spiceLevels?.map((option) => ({ value: option.value, label: option.label })) ??
+    ADJUSTABLE_LEVELS.map((value) => ({ value, label: levelGauge(value)?.label ?? value }));
   const currentUnitFamily = reference?.units.find((option) => option.value === item.unit)?.family;
   const traitLabels = (reference?.productTraits ?? [])
     .filter((option) => item.variant.traits.includes(option.value))
@@ -279,14 +285,18 @@ export default function StockItemScreen() {
             qu'il reste de temps pour l'utiliser. */}
         <View style={styles.gauges}>
           <View style={styles.gauge}>
-            <Text style={styles.gaugeValue}>
-              {item.quantityIsEstimated ? '~' : ''}
-              {item.displayQuantity} {item.displayUnit}
-            </Text>
+            {item.spice ? (
+              <SpiceGauge level={item.spice.level} large />
+            ) : (
+              <Text style={styles.gaugeValue}>
+                {item.quantityIsEstimated ? '~' : ''}
+                {item.displayQuantity} {item.displayUnit}
+              </Text>
+            )}
             {/* Même voix que la légende du cachet, en face : deux mesures
                 lues côte à côte ne doivent pas parler deux langues. */}
             <Text style={[text.small, styles.gaugeCaption]}>
-              {item.quantityIsEstimated ? 'Quantité estimée' : 'Disponible'}
+              {item.spice ? 'Niveau du pot' : item.quantityIsEstimated ? 'Quantité estimée' : 'Disponible'}
             </Text>
           </View>
           <View style={styles.gaugeRule} />
@@ -584,40 +594,57 @@ export default function StockItemScreen() {
         />
       ) : null}
 
-      <SectionTitle>Corriger la quantité</SectionTitle>
+      <SectionTitle>{item.spice ? 'Niveau du pot' : 'Corriger la quantité'}</SectionTitle>
       <Text style={[text.small, styles.help]}>
-        Vous ne savez pas exactement ce qu'il reste ? Choisissez une estimation.
+        {item.spice
+          ? 'Un appui règle le niveau du pot, sans avoir à le peser.'
+          : "Vous ne savez pas exactement ce qu'il reste ? Choisissez une estimation."}
       </Text>
       <View style={styles.chips}>
-        {reference?.fillLevels.map((fillLevel) => (
-          <Chip
-            key={fillLevel.value}
-            label={fillLevel.label}
-            selected={false}
-            onPress={() =>
-              run(`correct-fill-${fillLevel.value}`, (operationKey) =>
-                api.correct(id, { fillLevel: fillLevel.value }, operationKey, item.revision),
-              )
-            }
-          />
-        ))}
+        {item.spice
+          ? spiceLevelOptions.map((option) => (
+              <Chip
+                key={option.value}
+                label={option.label}
+                selected={item.spice?.level === option.value}
+                onPress={() =>
+                  run(`correct-spice-${option.value}`, (operationKey) =>
+                    api.correct(id, { spiceLevel: option.value }, operationKey, item.revision),
+                  )
+                }
+              />
+            ))
+          : reference?.fillLevels.map((fillLevel) => (
+              <Chip
+                key={fillLevel.value}
+                label={fillLevel.label}
+                selected={false}
+                onPress={() =>
+                  run(`correct-fill-${fillLevel.value}`, (operationKey) =>
+                    api.correct(id, { fillLevel: fillLevel.value }, operationKey, item.revision),
+                  )
+                }
+              />
+            ))}
       </View>
-      <Button
-        label="Corriger avec la quantité saisie"
-        variant="secondary"
-        onPress={() => {
-          const value = parsedAmount();
-          if (value === null) {
-            setError('Saisissez la quantité exacte dans le champ « Consommer » ci-dessus.');
-            return;
-          }
-          run('correct-quantity', (operationKey) =>
-            api.correct(id, { quantity: value }, operationKey, item.revision),
-          );
-        }}
-        disabled={null !== busy}
-        loading={'correct-quantity' === busy}
-      />
+      {item.spice ? null : (
+        <Button
+          label="Corriger avec la quantité saisie"
+          variant="secondary"
+          onPress={() => {
+            const value = parsedAmount();
+            if (value === null) {
+              setError('Saisissez la quantité exacte dans le champ « Consommer » ci-dessus.');
+              return;
+            }
+            run('correct-quantity', (operationKey) =>
+              api.correct(id, { quantity: value }, operationKey, item.revision),
+            );
+          }}
+          disabled={null !== busy}
+          loading={'correct-quantity' === busy}
+        />
+      )}
 
       <SectionTitle>Modifier</SectionTitle>
       {editing ? (

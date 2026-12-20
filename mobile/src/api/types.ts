@@ -95,6 +95,8 @@ export interface RecipePlan {
   /** Les exclusions strictes réellement confrontées à la composition des produits. */
   checkedExclusions: string[];
   evaluatedAt: string;
+  /** Absent d'un ancien serveur et d'une recette sans épices. */
+  spiceAdvice?: SpiceAdviceLine[];
 }
 
 /** D'où vient une information : ce que quelqu'un a choisi prime sur ce qu'une machine a déduit. */
@@ -256,6 +258,38 @@ export interface StockItem {
   updatedAt: string;
   /** Renseigné sur la fiche d'un lot uniquement. */
   siblings?: SiblingLot[];
+  /** Un pot d'épice se lit à son niveau, pas en grammes ; `null` pour tout autre aliment. */
+  spice?: StockSpice | null;
+}
+
+/** Les cinq niveaux qu'on peut choisir pour réajuster un pot d'épice (« Vide » se lit seulement). */
+export type SpiceLevelValue = 'full' | 'three_quarters' | 'half' | 'quarter' | 'almost_empty';
+
+/** Un pot d'épice tel que le serveur le lit : son niveau, calculé depuis les quantités du lot. */
+export interface StockSpice {
+  id: string;
+  kind: 'spice' | 'herb' | 'blend';
+  level: SpiceLevelValue | 'empty';
+  levelLabel: string;
+}
+
+/** Une épice que le serveur sait reconnaître (`/api/reference`). */
+export interface ReferenceSpice {
+  id: string;
+  label: string;
+  synonyms: string[];
+  kind: 'spice' | 'herb' | 'blend';
+}
+
+/** Ce que le code dit de l'une des épices d'un plat au moment du plan : jamais enregistré. */
+export interface SpiceAdviceLine {
+  label: string;
+  key: string;
+  inStock: boolean;
+  level: SpiceLevelValue | 'empty' | null;
+  pairsWith: string[];
+  /** Prise dans le stock du foyer : une épice non vide et non exclue. */
+  substitute: { key: string; label: string; level: SpiceLevelValue | 'empty' } | null;
 }
 
 /** Pourquoi un lot est proposé à « Vérifier mon stock ». */
@@ -425,6 +459,10 @@ export interface Reference {
   units: Array<ReferenceOption & { family: UnitFamily; isDiscrete: boolean }>;
   storageLocations: ReferenceOption[];
   fillLevels: Array<ReferenceOption & { ratio: number | null }>;
+  /** Les niveaux réglables d'un pot d'épice, du plein au presque vide. */
+  spiceLevels?: Array<ReferenceOption & { value: SpiceLevelValue; ratio: number | null }>;
+  /** Les épices que le serveur reconnaît dans un libellé saisi. */
+  spices?: ReferenceSpice[];
   productTraits: Array<ReferenceOption & { value: ProductTraitValue }>;
   /** La liste complète, pour l'écran de correction. */
   productCuts: Array<ReferenceOption & { value: ProductCutValue }>;
@@ -559,6 +597,46 @@ export interface ConsumptionLine {
   unit: Unit;
 }
 
+export type StepAttention = 'active' | 'passive';
+
+export type StepEquipment = 'none' | 'oven' | 'microwave' | 'blender';
+
+/** Ce que l'API sert pour une étape de la forme v2 (le texte reste dans `Recipe.steps`). */
+export interface StepDetail {
+  /** 0 = pas de durée. */
+  minutes: number;
+  /** `active` : le cuisinier est occupé ; `passive` : cela se fait seul. */
+  attention: StepAttention;
+  /** Numéros (base 1) des étapes qui doivent être finies avant celle-ci. */
+  after: number[];
+  equipment: StepEquipment;
+  /** En °C ; 0 hors four. */
+  ovenTemperature: number;
+}
+
+export type SpiceMeasure = 'pinch' | 'teaspoon' | 'tablespoon';
+
+export type SpiceTechnique =
+  | 'toast_dry'
+  | 'bloom_in_fat'
+  | 'simmer_in'
+  | 'stir_in_off_heat'
+  | 'sprinkle_to_serve'
+  | 'rub_or_marinate';
+
+/** Une épice d'une recette v2. */
+export interface RecipeSpice {
+  label: string;
+  /** Clé de l'étagère à épices du foyer, ou `''` si l'épice n'est pas en stock. */
+  key: string;
+  amount: number;
+  measure: SpiceMeasure;
+  /** Numéro (base 1) de l'étape où l'épice entre ; 0 = sans étape. */
+  step: number;
+  technique: SpiceTechnique;
+  how: string;
+}
+
 export interface Recipe {
   recipeName: string;
   feasibility: Feasibility;
@@ -573,6 +651,10 @@ export interface Recipe {
   missingIngredients: RecipeIngredient[];
   substitutions: Array<{ original: string; replacedBy: string; reason: string }>;
   steps: string[];
+  /** Alignée par position sur `steps`. Absent sur une recette v1, jamais réécrite ; `[]` = recette sans structure. */
+  stepDetails?: StepDetail[];
+  /** Absent sur une recette v1. */
+  spices?: RecipeSpice[];
   stockConsumptionProposal: ConsumptionLine[];
   /** Recalculé à la génération : source de vérité au-delà de `feasibility`, que l'IA s'attribue elle-même. */
   plan: RecipePlan;
@@ -789,6 +871,8 @@ export interface ConfirmationResponse {
     unit: Unit;
     /** La déduction s'appuie sur une quantité approximative : à vérifier après le repas. */
     quantityWasEstimated: boolean;
+    /** Présent sur la ligne d'une épice : le niveau du pot après la déduction. */
+    spiceLevelAfter?: SpiceLevelValue | 'empty';
     lots: Array<{
       stockItemId: string;
       quantity: number;

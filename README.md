@@ -343,6 +343,72 @@ les propositions suivantes, et donc tout le reste.
 Le serveur n'a rien eu à changer : il validait déjà une proposition arbitraire,
 plutôt que de faire confiance à celle qu'il avait lui-même renvoyée.
 
+### Les épices, déduites par dose
+
+Une recette v2 porte ses épices (`spices`) en pincées et en cuillères. À la
+confirmation, chaque entrée dont la `key` désigne une épice du foyer est déduite par
+FEFO, avec un mouvement de consommation « Recette : … » comme le reste. La dose est
+convertie par une table tenue par le code (`SpiceDoseTable`) : pincée 0,3 g / 0,3 ml,
+cuillère à café 2,5 g / 5 ml, cuillère à soupe 7,5 g / 15 ml ; un pot compté à la
+pièce vaut 40 g. Le serveur le fait depuis le document, pour l'ancienne application
+comme pour la nouvelle.
+
+Trois règles (`SpiceConsumptionPlanner`) :
+
+- **une épice ne bloque jamais tant que le pot n'est pas vide** : quand la dose
+  dépasse ce qui reste (lu sous verrou), elle est plafonnée au reste ; vide ou sans
+  lot, elle donne une ligne à zéro. Le tout ou rien ne vaut que pour les autres
+  aliments ;
+- **la même règle pour une ligne de `stockConsumptionProposal` qui vise une épice**
+  (recette v1, ancienne application) ;
+- **une épice n'est jamais déduite deux fois** : présente dans `spices` et dans la
+  proposition, seule la dose de `spices` compte.
+
+La réponse porte une ligne par épice, avec les clés d'une ligne ordinaire (que
+l'ancienne application lit), un `shortfall` toujours nul et `spiceLevelAfter`, le
+niveau du pot après coup. Les doses entrent dans l'empreinte de la clé d'opération :
+la même clé rejouée avec un autre document est refusée. Le plan de préparation suit
+la même règle : une épice entamée ne met pas la recette « à acheter », une épice vide
+est signalée sans changer le statut.
+
+Sur le téléphone, un pot d'épice se lit à son **niveau** (jauge de cinq segments, « Niveau :
+Moitié »), jamais en grammes ; la fiche propose cinq puces pour le réajuster d'un appui, et la
+saisie d'un libellé reconnu comme épice remplace le champ quantité par ces puces (« Plein » par
+défaut). La fiche d'une recette v2 a une section « Épices du plat » (dose, moment, geste, niveau,
+substitut du stock, associations) et le mode cuisine affiche la dose et le geste à l'étape où
+l'épice entre (`mobile/src/spices/spiceDisplay.ts`).
+
+### Les épices : un niveau, pas un poids
+
+Personne ne pèse son cumin : on regarde le pot. Un pot d'épice se lit donc à son **niveau**,
+calculé par `SpiceLevel` sur ce qui existe déjà, `reste / initial` du lot (ou de tous les lots
+du même aliment), sans aucun champ enregistré en plus. Six libellés, du plus plein au plus vide :
+
+| Libellé | Reste du pot (`reste / initial`) |
+| --- | --- |
+| Plein | 87,5 % et plus |
+| Trois quarts | de 62,5 % à moins de 87,5 % |
+| Moitié | de 37,5 % à moins de 62,5 % |
+| Un quart | de 17,5 % à moins de 37,5 % |
+| Presque vide | plus de 0 %, moins de 17,5 % |
+| Vide | rien |
+
+Réajuster un pot choisit un niveau parmi les cinq premiers (« Vide » n'en fait pas partie :
+un pot vide se termine, il ne se règle pas) ; le niveau choisi fixe la part de la quantité
+**initiale** qui reste. Une dose déduite à la confirmation fait descendre le niveau d'elle-même.
+
+Deux choses que **le code** dit des épices, au moment où il les calcule, sans jamais le demander au modèle :
+
+- **`spiceShelf`**, ce que le modèle voit de l'étagère : une entrée par épice non vide
+  (`key`, `ingredient`, `level`, `lastUsedDaysAgo`, jours depuis la dernière recette qui
+  l'a employée, 180 jours au plus), pour qu'il pense à une épice oubliée. Les épices sortent
+  de `inventory` : un fait n'est dit qu'une fois. Une `key` de `spices` n'est gardée que si elle
+  est sur l'étagère ou parmi les épices de l'inventaire ;
+- **`spiceAdvice`**, ce que le plan d'une recette dit de chacune de ses épices (`plan.spiceAdvice`,
+  `SpiceAdvisor`) : en stock ou non, son niveau, ses associations (`pairsWith`) et, quand elle
+  manque ou est vide, une épice du stock qui peut la remplacer (`substitute`), jamais une épice
+  que les exclusions du foyer écartent. Rien n'est enregistré : l'avis est recalculé à chaque ouverture.
+
 ### Imposer un aliment
 
 On peut désigner **un** aliment de l'inventaire que les trois recettes devront
@@ -382,6 +448,10 @@ les membres du foyer. Les lignes de déduction inexploitables — sans clé, san
 connue, sans quantité — sont retirées à l'enregistrement plutôt que découvertes six
 mois plus tard, au moment où l'utilisateur appuie sur « retirer du stock ».
 
+Le même passage vérifie la structure d'une recette v2 (`stepDetails`, `spices`, voir
+« Format de recette v2 et compatibilité ») et enregistre `schemaVersion` 2 ; une recette
+enregistrée avant ce format n'est jamais réécrite.
+
 ### Bringing a recipe back from another assistant
 
 The export (`/recipes/prompt`) and the "Modifier avec un autre assistant" button
@@ -400,6 +470,10 @@ from the data. The user pastes the answer — whole, or one recipe — into
   ("Tomates" never falls back on canned tomatoes). A deduction line that cannot
   be tied, or whose unit is not the food's family, is **dropped and said** —
   kept, it would make "Retirer du stock" fail for the whole recipe.
+- **The v2 structure** (`stepDetails`, `spices`) is read from the block when it is
+  there and checked like any recipe (see « Format de recette v2 et compatibilité »); a
+  block written before the format, with steps as plain texts, still imports as a recipe
+  without structure, read in the written order.
 - **What is checked again**, and only this, as the prompts state: the
   household's exclusions (a recipe breaking one is refused, judged on the real
   label of every food it names by key) and what the stock can supply. The
@@ -409,6 +483,130 @@ Keeping the chosen recipe goes through `POST /recipes/saved`, like any
 proposal: it is then visible to the whole household, planned again on each
 opening, and cooked through the usual confirmation. A modified version is a new
 recipe; the original stays.
+
+## Format de recette v2 et compatibilité
+
+Une recette sait désormais dire **comment** elle se cuisine, pas seulement ce qu'elle
+contient : combien de temps dure chaque étape, si l'on doit rester devant, ce qui doit
+être fini avant, et quelles épices entrent à quel moment. Le modèle écrit chaque étape
+**une seule fois**, comme un objet ; l'API sert ensuite la recette sous trois clés
+(`RecipeStructure`) :
+
+- `steps` : la liste des **textes** des étapes, exactement comme avant ;
+- `stepDetails` : une entrée par étape, **alignée par position** sur `steps` et sans le
+  texte ;
+- `spices` : les épices du plat.
+
+Une recette enregistrée en v2 porte `schemaVersion` 2 (`RecipeNormalizer`). Le
+JSON stocké n'est jamais migré : ce numéro dit seulement selon quelle forme il a été écrit.
+
+### Une entrée de `stepDetails`
+
+| Champ | Valeurs acceptées |
+| --- | --- |
+| `minutes` | nombre, de 0 à 1 440 |
+| `attention` | `active` (le cuisinier est occupé) ou `passive` (cela cuit seul) ; une étape `passive` dure plus de 0 minute |
+| `after` | numéros (à partir de 1) des étapes qui doivent être finies avant celle-ci : jamais elle-même, jamais hors de la recette, jamais de cycle |
+| `equipment` | `none`, `oven`, `microwave` ou `blender` |
+| `ovenTemperature` | entier de 30 à 300 °C ; 0 quand la température n'est pas dite ou que l'étape n'utilise pas le four |
+
+Ces règles sont **vérifiées par le code**, pas crues : une seule entrée invalide fait
+abandonner **toute** la structure (`stepDetails: []`), jamais la recette, qui reste lisible dans
+l'ordre écrit. Une recette contient au plus 40 étapes.
+
+### Une entrée de `spices`
+
+| Champ | Contenu |
+| --- | --- |
+| `label`, `key` | le nom, et la clé de l'épice du foyer (vide quand le foyer ne l'a pas) |
+| `amount`, `measure` | la dose, par quarts, de 0,25 à 6 ; `measure` vaut `pinch`, `teaspoon` ou `tablespoon` |
+| `step` | le numéro (à partir de 1) de l'étape où l'épice entre, 0 si on ne le sait pas |
+| `technique` | `toast_dry` (torréfier à sec), `bloom_in_fat` (faire revenir dans la graisse), `simmer_in` (mijoter dedans), `stir_in_off_heat` (ajouter hors du feu), `sprinkle_to_serve` (saupoudrer au service) ou `rub_or_marinate` (frotter ou mariner) |
+| `how` | le geste, en une phrase de 160 caractères au plus |
+
+Une épice dont la `measure` ou la `technique` est inconnue est écartée ; une recette en
+porte au plus 15. Une `key` qui ne désigne ni une épice de l'étagère ni une épice de
+l'inventaire est remise à vide : le téléphone ne cherchera pas un pot qui n'existe pas.
+
+### Compatibilité
+
+- **`steps` reste une liste de textes.** L'application déjà installée la lit telle
+  quelle ; `stepDetails` et `spices` sont des clés **en plus**, qu'elle ignore.
+- **Une recette v1 n'est jamais réécrite.** Celles enregistrées avant ce format n'ont
+  que des textes, gardent leur `schemaVersion` 1, et se lisent dans l'ordre écrit. Les
+  réenregistrer retrouve la même ligne : l'empreinte d'une recette sans structure ni épice
+  est calculée comme avant, sans les deux clés vides.
+- **Un ancien bloc d'import s'importe toujours.** Un bloc dont les étapes sont des textes
+  seuls (donné par un assistant avant ce format, ou collé depuis une vieille conversation)
+  est accepté ; il donne une recette sans structure. Pour qu'elle en ait une, on la
+  fait modifier avec un autre assistant (« Modifier avec un autre assistant »), puis on
+  la réimporte.
+- **Une structure invalide n'efface rien** : voir plus haut, la recette est lue dans l'ordre écrit.
+- **Un téléphone resté sur l'ancienne version de l'application** continue de tout faire :
+  générer une recette, ouvrir une recette enregistrée, la cuisiner, l'enregistrer,
+  importer un bloc, confirmer. Les nouvelles clés sont ignorées, une épice y apparaît en
+  quantité estimée au lieu d'un niveau, et il n'y a ni minuteur ni frise. Rien ne
+  casse, et la déduction des épices se fait côté serveur, donc aussi pour lui.
+
+Aucune migration de base de données n'accompagne ce format : le JSON des recettes reçoit
+simplement des clés de plus, et les niveaux d'épice se calculent à la lecture.
+
+## La frise : qui fait quoi, et quand
+
+La frise répond à « dans quel ordre, et pour finir à quelle heure ? ». Elle est
+**calculée par le code** (`mobile/src/timeline/schedule.ts`) à partir de `stepDetails`, de
+ce qui est déjà coché et de l'heure : le modèle ne la produit jamais, et ouvrir une recette
+n'appelle aucun modèle. Elle est recalculée à chaque coche, à chaque fin de minuteur et au
+moins toutes les 30 secondes.
+
+Les règles :
+
+- **un seul cuisinier** : deux étapes `active` ne se chevauchent jamais ;
+- **les étapes passives se font en parallèle** de n'importe quelle autre : pendant que
+  le riz cuit, on coupe les légumes ;
+- **les dépendances (`after`) sont respectées** : une étape ne commence pas avant que
+  celles dont elle dépend soient finies ;
+- **le four** n'est partagé qu'à la même température ; le micro-ondes et le mixeur servent
+  à une étape à la fois ;
+- **le but** est le temps total le plus court (on commence par le chemin le plus long), à
+  égalité l'ordre écrit ;
+- **la synchronisation** : toute étape qui a du jeu est décalée au plus tard, sans dépasser
+  la fin ni ses suivantes. Un accompagnement finit avec le plat au lieu d'attendre dans l'assiette ;
+- **une recette sans structure** (v1, ou structure invalide) ne perd rien : la frise suit
+  l'ordre écrit, les durées sont lues dans les textes, et l'écran le dit en une phrase.
+
+L'heure de début d'une étape est celle que la session de cuisine a notée, jamais recalculée :
+un retard décale la suite, il ne réécrit pas le passé. Le cuisinier ne voit qu'au plus trois
+blocs (« Commencez par » ou « Maintenant », « En fond », « Ensuite ») et l'heure de fin.
+
+## Les minuteurs
+
+Un minuteur est un **fait enregistré** : son échéance. Ce qui reste se calcule depuis
+cette échéance et l'heure, jamais depuis un décompte tenu par un écran. Il n'y a **aucun
+serveur** : les minuteurs vivent sur le téléphone (clé `timers.v1`), survivent à
+l'application tuée et ne se partagent pas entre membres du foyer.
+
+La sonnerie est une **notification locale programmée à l'échéance**, donc tenue par
+Android et non par l'application :
+
+- l'identifiant de chaque notification commence par le préfixe `timer:`, et toute annulation
+  vise un identifiant qui commence ainsi : elle ne touche jamais aux alertes de péremption ;
+- les notifications ont leur propre canal Android, le canal `timer`, à importance maximale,
+  avec vibration, visible téléphone verrouillé ;
+- pour sonner **à l'heure exacte**, Android doit autoriser les alarmes exactes.
+  `mobile/app.json` déclare `android.permission.USE_EXACT_ALARM` (accordée à l'installation,
+  non retirable à partir d'Android 13) et `android.permission.SCHEDULE_EXACT_ALARM` (Android 12
+  et 12L, où la personne peut la retirer dans les réglages : la notification peut alors
+  arriver en retard, ce que l'application ne peut pas vérifier). Avant Android 12, aucune
+  permission n'est nécessaire. `RECORD_AUDIO` est déclarée depuis avant les minuteurs et reste
+  sans usage connu.
+
+**Si une autorisation est refusée**, rien ne casse : si la personne refuse les
+notifications, aucune notification n'est programmée, le minuteur reste visible et utilisable
+à l'écran, et un bandeau dit que les minuteurs ne sonneront pas application fermée ; si les
+alarmes exactes sont retirées, le bandeau prévient que la sonnerie peut arriver en retard.
+Tant que l'autorisation n'est pas refusée pour de bon, l'application la redemande au
+lancement du premier minuteur.
 
 ## Les exclusions alimentaires sont vérifiées, pas demandées
 
@@ -422,10 +620,16 @@ L'exclusion est donc appliquée **deux fois**, et cette redondance est délibér
   Le meilleur moyen qu'une recette ne propose pas un allergène est qu'il ne lui soit
   jamais montré ;
 - **en aval** — chaque recette renvoyée est relue : titre, résumé, ingrédients,
-  ingrédients à acheter, substitutions, **chaque étape**, et la proposition de
-  consommation. Une recette qui touche un aliment exclu est **écartée**, pas annotée.
+  ingrédients à acheter, substitutions, **chaque étape**, les épices (nom et geste)
+  et la proposition de consommation. Une recette qui touche un aliment exclu est **écartée**, pas annotée.
   Afficher « attention, contient des arachides » reviendrait à déléguer la
   vérification à celui qui lit.
+
+Le contrôle en aval lit aussi ce que la structure d'une recette v2 ajoute : le nom et le
+geste (`how`) de chaque épice de `spices`, comme le texte de chaque étape ; `stepDetails`
+ne porte que des nombres et des mots d'une liste fermée, il n'a rien à relire. Le niveau d'un
+pot et les conseils d'épices (`spiceShelf`, `spiceAdvice`) viennent du code : un
+substitut proposé n'est jamais une épice que les exclusions du foyer écartent.
 
 Un troisième contrôle a lieu **à la confirmation** : une proposition ancienne, reçue
 avant qu'une allergie ne soit déclarée, ne peut pas déduire un aliment exclu.
@@ -925,6 +1129,10 @@ Les notifications sont **locales** : chaque téléphone programme les siennes à
 du stock qu'il vient d'afficher, sans jeton d'appareil ni tâche planifiée côté
 serveur. Elles fonctionnent donc hors connexion, et chaque membre du foyer autorise
 les siennes depuis l'onglet Profil.
+
+Les minuteurs de cuisine (voir « Les minuteurs ») sont d'autres notifications locales :
+leur canal `timer` et leur préfixe `timer:` les séparent des alertes de péremption, et
+reprogrammer les unes ne touche jamais aux autres.
 
 Les alertes sont annulées puis reprogrammées en bloc à partir de l'inventaire entier
 — jamais de la liste filtrée à l'écran. L'inventaire reste la seule source de vérité ;

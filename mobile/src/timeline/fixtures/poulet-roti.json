@@ -1,0 +1,29 @@
+{
+  "name": "Poulet rôti, pommes de terre et salade",
+  "servings": 4,
+  "steps": [
+    "Préchauffer le four à 200 °C.",
+    "Frotter le poulet avec l'huile, le sel et le poivre, puis le poser dans un grand plat.",
+    "Éplucher les pommes de terre et les couper en quartiers.",
+    "Mettre les pommes de terre autour du poulet, avec un filet d'huile.",
+    "Enfourner le plat pour 1 h 10.",
+    "Laver la salade et l'essorer.",
+    "Préparer la vinaigrette : moutarde, vinaigre et huile.",
+    "Sortir le poulet du four et le laisser reposer 10 minutes sous une feuille d'aluminium.",
+    "Mélanger la salade avec la vinaigrette.",
+    "Découper le poulet et servir avec les pommes de terre et la salade."
+  ],
+  "stepDetails": [
+    { "minutes": 10, "attention": "passive", "after": [], "equipment": "oven", "ovenTemperature": 200 },
+    { "minutes": 10, "attention": "active", "after": [], "equipment": "none", "ovenTemperature": 0 },
+    { "minutes": 15, "attention": "active", "after": [], "equipment": "none", "ovenTemperature": 0 },
+    { "minutes": 3, "attention": "active", "after": [2, 3], "equipment": "none", "ovenTemperature": 0 },
+    { "minutes": 70, "attention": "passive", "after": [1, 4], "equipment": "oven", "ovenTemperature": 200 },
+    { "minutes": 5, "attention": "active", "after": [], "equipment": "none", "ovenTemperature": 0 },
+    { "minutes": 5, "attention": "active", "after": [], "equipment": "none", "ovenTemperature": 0 },
+    { "minutes": 10, "attention": "passive", "after": [5], "equipment": "none", "ovenTemperature": 0 },
+    { "minutes": 2, "attention": "active", "after": [6, 7], "equipment": "none", "ovenTemperature": 0 },
+    { "minutes": 5, "attention": "active", "after": [8, 9], "equipment": "none", "ovenTemperature": 0 }
+  ],
+  "spices": []
+}

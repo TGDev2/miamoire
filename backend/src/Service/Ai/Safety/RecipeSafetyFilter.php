@@ -73,6 +73,7 @@ class RecipeSafetyFilter
             'les ingrédients à acheter' => $this->labels($recipe['missingIngredients'] ?? null),
             'les adaptations' => $this->substitutions($recipe['substitutions'] ?? null),
             'l\'étape' => $this->steps($recipe['steps'] ?? null),
+            'l\'épice' => $this->spices($recipe['spices'] ?? null),
             'la déduction de stock' => $this->keyedLabels($recipe['stockConsumptionProposal'] ?? null, $inventoryLabels),
         ];
     }
@@ -117,12 +118,59 @@ class RecipeSafetyFilter
         return $texts;
     }
 
-    /** @return list<string> */
+    /**
+     * A step is a text, or an object carrying its text (the model's v2 format):
+     * both are read, or an excluded food would slip through a step object.
+     *
+     * @return list<string>
+     */
     private function steps(mixed $steps): array
     {
-        return is_array($steps)
-            ? array_values(array_filter($steps, 'is_string'))
-            : [];
+        if (!is_array($steps)) {
+            return [];
+        }
+
+        $texts = [];
+        foreach ($steps as $step) {
+            $text = is_array($step) ? ($step['text'] ?? null) : $step;
+
+            if (is_string($text)) {
+                $texts[] = $text;
+            }
+        }
+
+        return $texts;
+    }
+
+    /**
+     * A spice can name an excluded food in its label (a blend) or in how it is
+     * used ("parsemer de cacahuètes").
+     *
+     * @return list<list<string>> one list of texts per spice
+     */
+    private function spices(mixed $entries): array
+    {
+        if (!is_array($entries)) {
+            return [];
+        }
+
+        $spices = [];
+        foreach ($entries as $entry) {
+            if (!is_array($entry)) {
+                continue;
+            }
+
+            $texts = [];
+            foreach (['label', 'how'] as $field) {
+                if (is_string($entry[$field] ?? null)) {
+                    $texts[] = $entry[$field];
+                }
+            }
+
+            $spices[] = $texts;
+        }
+
+        return $spices;
     }
 
     /**

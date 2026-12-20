@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -25,8 +25,14 @@ import type {
   Reference,
 } from '../api/types';
 import { Badge, Button, Card, Chip, DateField, ErrorBanner, SectionTitle } from '../components/ui';
+import { cookingSourceFor } from '../cooking/cookingProgress';
+import { openSession } from '../cooking/cookingSessions';
 import * as haptics from '../haptics';
-import { CookMode } from './CookMode';
+import type { CookRoute } from './CookMode';
+import { TimerTray } from '../timers/TimerTrayView';
+import { useTimers } from '../timers/TimerProvider';
+import { confirmationLineText, spiceSection } from '../spices/spiceDisplay';
+import { readSteps } from './recipeSteps';
 import { colors, feasibilityPresentation, font, mealSlotOptions, radius, spacing, text, thermal } from '../theme';
 
 /**
@@ -88,14 +94,16 @@ export function RecipeDetailView({
   const [resolvingKey, setResolvingKey] = useState<string | null>(null);
 
   /**
-   * Le mode cuisine, et les étapes déjà faites.
-   *
-   * L'avancement vit ici plutôt que dans le mode lui-même : fermer le plan de
-   * travail pour vérifier une quantité, puis y revenir, ne doit pas décocher
-   * les quatre étapes qu'on venait de faire.
+   * Le mode cuisine est une route : la session (recette, étapes cochées) est
+   * enregistrée sur le téléphone, et la même recette venue du même endroit
+   * rouvre la même session. L'endroit se lit une fois, à l'ouverture de la fiche :
+   * enregistrer une proposition en cours de route ne change pas la session.
    */
-  const [cooking, setCooking] = useState(false);
-  const [stepsDone, setStepsDone] = useState<boolean[]>(() => recipe.steps.map(() => false));
+  const steps = useMemo(() => readSteps(recipe).steps, [recipe]);
+  const spiceLines = useMemo(() => spiceSection(recipe, plan), [recipe, plan]);
+  const cookingOrigin = useRef({ savedId, mealPlanEntryId });
+  const [openingCook, setOpeningCook] = useState(false);
+  const { timers } = useTimers();
 
   /**
    * L'apprentissage par la recette.
@@ -270,12 +278,8 @@ export function RecipeDetailView({
       onConfirmed(result);
 
       const detail = result.lines
-        .map(
-          (line) =>
-            `${line.label} : ${line.applied} ${line.unit}${
-              line.quantityWasEstimated ? ' (quantité estimée, à vérifier)' : ''
-            }`,
-        )
+        // Un pot d'épice se dit à son niveau : « 0.188 piece » ne parlerait à personne.
+        .map(confirmationLineText)
         .join('\n');
 
       Alert.alert(result.replayed ? 'Déjà retiré du stock' : 'Stock mis à jour', detail, [
@@ -354,6 +358,22 @@ export function RecipeDetailView({
     }
   }
 
+  /** Crée la session de cuisine de cette recette, ou reprend celle qui existe, puis y va. */
+  async function startCooking() {
+    haptics.tap();
+    setOpeningCook(true);
+    setError(null);
+    try {
+      const session = await openSession(recipe, cookingSourceFor(cookingOrigin.current), Date.now());
+      const route: CookRoute = `/cooking/${encodeURIComponent(session.id)}`;
+      router.push(route);
+    } catch {
+      setError("Impossible d'ouvrir le mode cuisine : la session n'a pas pu être enregistrée sur le téléphone.");
+    } finally {
+      setOpeningCook(false);
+    }
+  }
+
   async function toggleSaved() {
     setError(null);
     setSaving(true);
@@ -397,18 +417,11 @@ export function RecipeDetailView({
       style={styles.flex}
       behavior={Platform.select({ ios: 'padding', default: undefined })}
     >
-      <CookMode
-        recipe={recipe}
-        visible={cooking}
-        done={stepsDone}
-        onToggleStep={(position) =>
-          setStepsDone((current) => current.map((value, index) => (index === position ? !value : value)))
-        }
-        onClose={() => setCooking(false)}
-      />
-
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       <ErrorBanner message={error} />
+
+      {/* Les minuteurs qui tournent restent à portée de vue, d'une recette à l'autre. */}
+      {timers.length > 0 ? <TimerTray /> : null}
 
       <Badge label={presentation.label} level={presentation.level} />
       <Text style={[text.display, styles.title]}>{recipe.recipeName}</Text>
@@ -426,14 +439,12 @@ export function RecipeDetailView({
           les ingrédients, les manquants et les adaptations — un défilement à
           refaire à chaque ouverture, alors que c'est la seule chose dont on ait
           besoin une fois devant les plaques. On y entre d'ici. */}
-      {recipe.steps.length > 0 ? (
+      {steps.length > 0 ? (
         <Button
           label="Passer en mode cuisine"
           icon="chef-hat"
-          onPress={() => {
-            haptics.tap();
-            setCooking(true);
-          }}
+          loading={openingCook}
+          onPress={() => void startCooking()}
           hint="Grandes étapes à cocher, écran qui reste allumé"
           style={styles.cookMode}
         />
@@ -512,6 +523,32 @@ export function RecipeDetailView({
         Rapportez la version modifiée avec « Importer une recette », dans l'onglet Cuisiner :
         elle s'ajoute à vos recettes, celle-ci reste telle quelle.
       </Text>
+
+      {spiceLines.length > 0 ? (
+        <View testID="spiceSection">
+          <SectionTitle>Épices du plat</SectionTitle>
+          {spiceLines.map((line, position) => (
+            <View key={`spice-${position}`} style={styles.spiceRow}>
+              <View style={styles.spiceHead}>
+                <Text style={[text.subheading, styles.flex]}>{line.label}</Text>
+                <Text style={text.dataStrong}>{line.dose}</Text>
+              </View>
+              <Text style={text.small}>
+                {[line.moment, line.technique].filter((part) => part !== null).join(' · ')}
+              </Text>
+              {line.stock !== null ? (
+                <Text style={[text.small, line.stock === 'Pas dans le stock' && styles.spiceMissing]}>
+                  {line.stock === 'Pas dans le stock' ? line.stock : `En stock : ${line.stock}`}
+                </Text>
+              ) : null}
+              {line.substitute !== null ? <Text style={text.small}>{line.substitute}</Text> : null}
+              {line.pairsWith.length > 0 ? (
+                <Text style={text.small}>Va bien avec : {line.pairsWith.join(', ')}</Text>
+              ) : null}
+            </View>
+          ))}
+        </View>
+      ) : null}
 
       <SectionTitle>Depuis votre stock</SectionTitle>
       {recipe.ingredientsFromInventory.map((ingredient, position) => {
@@ -610,10 +647,10 @@ export function RecipeDetailView({
           information — l'ordre — et non une décoration. Il est composé dans la
           voix machine, en retrait, pour ne pas concurrencer l'instruction. */}
       <SectionTitle>Préparation</SectionTitle>
-      {recipe.steps.map((step, position) => (
+      {steps.map((step, position) => (
         <View key={`step-${position}`} style={styles.step}>
           <Text style={styles.stepNumber}>{String(position + 1).padStart(2, '0')}</Text>
-          <Text style={[text.body, styles.flex]}>{step}</Text>
+          <Text style={[text.body, styles.flex]}>{step.text}</Text>
         </View>
       ))}
 
@@ -773,6 +810,14 @@ const styles = StyleSheet.create({
   save: { marginTop: spacing.lg },
   saved: { backgroundColor: colors.surfaceSunk },
   planCard: { marginTop: spacing.md },
+  spiceRow: {
+    paddingVertical: spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    gap: 2,
+  },
+  spiceHead: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.md },
+  spiceMissing: { color: colors.ink, fontFamily: font.sansSemiBold },
   fieldLabel: { ...text.label, marginTop: spacing.md },
   chips: { flexDirection: 'row', flexWrap: 'wrap', marginTop: spacing.sm },
   spaced: { marginTop: spacing.md },

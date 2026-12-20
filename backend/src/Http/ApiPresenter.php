@@ -15,10 +15,14 @@ use App\Entity\StockMovement;
 use App\Enum\FoodCut;
 use App\Enum\FoodNature;
 use App\Enum\ProductTrait;
+use App\Enum\SpiceLevel;
 use App\Service\Ai\RecipePlan;
 use App\Service\Food\CutSuggestion;
 use App\Service\Food\FoodCutLexicon;
+use App\Service\Food\FoodTermMatcher;
 use App\Service\Food\FreshFood;
+use App\Service\Food\SpiceLexicon;
+use App\Service\Food\SpiceRecognizer;
 use App\Service\Freshness\EffectiveUseBy;
 use App\Service\Freshness\EffectiveUseByCalculator;
 use App\Service\Freshness\ShelfLifeEstimate;
@@ -28,16 +32,24 @@ use App\Service\MealPlan\MealPlanEntryView;
 use App\Service\MealPlan\MealPlanLine;
 use App\Service\MealPlan\MealPlanShortfallLine;
 use App\Service\Shopping\ShoppingAdvisorCandidate;
+use App\Service\TextNormalizer;
 use App\Service\UnitConverter;
 
 /** Mise en forme des entités pour l'API. Une seule source de vérité pour le contrat JSON. */
 class ApiPresenter
 {
+    private readonly SpiceRecognizer $spices;
+
     public function __construct(
         private readonly UnitConverter $converter,
         private readonly EffectiveUseByCalculator $effectiveUseBy,
         private readonly FoodCutLexicon $cuts,
+        ?SpiceRecognizer $spices = null,
     ) {
+        // Facultatif : le conteneur l'injecte, les tests qui bâtissent le
+        // présentateur à la main reçoivent le même lexique, sans base.
+        $normalizer = new TextNormalizer();
+        $this->spices = $spices ?? new SpiceRecognizer(new FoodTermMatcher($normalizer), $normalizer, new SpiceLexicon());
     }
 
     /** @return array<string, mixed> */
@@ -218,6 +230,9 @@ class ApiPresenter
             'note' => $item->getNote(),
             'addedBy' => $item->getAddedBy()?->getFirstName(),
             'updatedAt' => $item->getUpdatedAt()->format(\DATE_ATOM),
+            // `null` pour tout ce qui n'est pas une épice ; sinon son niveau,
+            // lu sur `reste / initial` plutôt qu'en grammes.
+            'spice' => $this->spice([$item]),
         ];
 
         if ([] !== $siblings) {
@@ -239,6 +254,47 @@ class ApiPresenter
         }
 
         return $payload;
+    }
+
+    /**
+     * L'épice que désignent ces lots d'une même variante, avec son niveau.
+     *
+     * Plusieurs lots (deux pots de cumin) donnent le niveau de l'ensemble :
+     * reste total / initial total, en unité de base.
+     *
+     * @param list<StockItem> $lots
+     *
+     * @return array{id: string, kind: string, level: string, levelLabel: string}|null
+     */
+    public function spice(array $lots): ?array
+    {
+        if ([] === $lots) {
+            return null;
+        }
+
+        $entry = $this->spices->recognizeVariant($lots[0]->getVariant());
+        if (null === $entry) {
+            return null;
+        }
+
+        if (1 === count($lots)) {
+            $level = SpiceLevel::of($lots[0]);
+        } else {
+            $remaining = 0.0;
+            $initial = 0.0;
+            foreach ($lots as $lot) {
+                $remaining += $this->converter->toBase($lot->getRemainingQuantity(), $lot->getUnit());
+                $initial += $this->converter->toBase($lot->getInitialQuantity(), $lot->getUnit());
+            }
+            $level = SpiceLevel::fromRatio($initial > 0 ? $remaining / $initial : 0.0);
+        }
+
+        return [
+            'id' => $entry['id'],
+            'kind' => $entry['kind'],
+            'level' => $level->value,
+            'levelLabel' => $level->label(),
+        ];
     }
 
     /**
@@ -283,6 +339,8 @@ class ApiPresenter
             ),
             'checkedExclusions' => $plan->checkedExclusions,
             'evaluatedAt' => $plan->evaluatedAt->format(\DATE_ATOM),
+            // Recomputed with the plan, never stored.
+            'spiceAdvice' => $plan->spiceAdvice,
         ];
     }
 

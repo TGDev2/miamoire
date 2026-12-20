@@ -12,6 +12,7 @@ use App\Enum\StorageLocation;
 use App\Enum\Unit;
 use App\Service\Ai\Generator\RecipeGeneratorFactory;
 use App\Service\Ai\Import\RecipeImportFormat;
+use App\Service\Ai\RecipeSuggestionService;
 use App\Service\HouseholdAccessKey;
 use App\Service\Product\VariantIdentity;
 use Doctrine\ORM\EntityManagerInterface;
@@ -86,6 +87,9 @@ class RecipeModificationPromptTest extends WebTestCase
         self::assertStringContainsString('"recipeName":"Poêlée de courgettes"', $prompt);
         self::assertStringContainsString('"key":"'.$courgettes.'"', $prompt);
         self::assertStringContainsString(RecipeImportFormat::exampleJson(), $prompt);
+        // Structured steps: the shared answer format, never numbered text steps.
+        self::assertStringContainsString(RecipeSuggestionService::answerFormat(), $prompt);
+        self::assertStringNotContainsStringIgnoringCase('numérot', $prompt);
         self::assertStringContainsString('MA DEMANDE DE MODIFICATION', $prompt);
         self::assertStringContainsString('une recette qui en enfreint une sera refusée', (string) preg_replace('/\s+/u', ' ', $prompt));
         // The same "before" control as the export: the excluded food does not leave.

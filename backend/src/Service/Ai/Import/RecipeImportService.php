@@ -10,9 +10,12 @@ use App\Repository\HouseholdProductVariantRepository;
 use App\Service\Ai\RecipeNormalizer;
 use App\Service\Ai\RecipePlan;
 use App\Service\Ai\RecipePlanService;
+use App\Service\Ai\RecipeStructure;
 use App\Service\Ai\Safety\DietaryGuardFactory;
 use App\Service\Ai\Safety\RecipeSafetyFilter;
 use App\Service\Inventory\InventoryAggregator;
+use App\Service\Inventory\InventoryLine;
+use App\Service\Inventory\SpiceShelf;
 use App\Service\Stock\ConsumptionLine;
 use App\Service\Stock\ProposalConsolidator;
 
@@ -45,6 +48,7 @@ class RecipeImportService
         private readonly RecipeSafetyFilter $safetyFilter,
         private readonly RecipePlanService $planner,
         private readonly ProposalConsolidator $consolidator,
+        private readonly SpiceShelf $spiceShelf,
     ) {
     }
 
@@ -76,9 +80,20 @@ class RecipeImportService
 
         // Not guarded: an excluded food must be recognised to be refused.
         $inStock = [];
-        foreach ($this->aggregator->aggregate($household) as $line) {
+        $lines = $this->aggregator->aggregate($household);
+        foreach ($lines as $line) {
             $inStock[$line->key] = new KnownFood($line->key, $line->label, $line->unit->family(), true);
         }
+
+        // The same rule as at generation: a key of the shelf, or a spice of the inventory.
+        $shelf = $this->spiceShelf->for($household, $lines);
+        $spiceKeys = SpiceShelf::spiceKeys([
+            'spiceShelf' => $shelf,
+            'inventory' => array_map(
+                static fn (InventoryLine $line): array => ['key' => $line->key, 'ingredient' => $line->label],
+                SpiceShelf::withoutShelf($lines, $shelf),
+            ),
+        ]);
 
         $guard = $this->guards->for($household);
         $recipes = [];
@@ -90,6 +105,9 @@ class RecipeImportService
 
             $recipe = $this->normalizer->normalize($resolved);
             $recipe['stockConsumptionProposal'] = $this->merged($recipe['stockConsumptionProposal']);
+            // A spice key that designates no jar of the household: the spice stays,
+            // without a key.
+            $recipe['spices'] = RecipeStructure::withKnownSpiceKeys($recipe['spices'], $spiceKeys);
 
             $labels = array_map(static fn (KnownFood $food): string => $food->label, $known);
             $safety = $this->safetyFilter->apply([$recipe], $guard, $labels);

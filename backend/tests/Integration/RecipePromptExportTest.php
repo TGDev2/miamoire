@@ -11,6 +11,7 @@ use App\Enum\StorageLocation;
 use App\Enum\Unit;
 use App\Service\Ai\Generator\RecipeGeneratorFactory;
 use App\Service\Ai\Import\RecipeImportFormat;
+use App\Service\Ai\RecipeSuggestionService;
 use App\Service\HouseholdAccessKey;
 use App\Service\Product\VariantIdentity;
 use Doctrine\ORM\EntityManagerInterface;
@@ -106,6 +107,9 @@ class RecipePromptExportTest extends WebTestCase
         $prompt = $this->exportedPrompt([]);
 
         self::assertStringContainsString(RecipeImportFormat::exampleJson(), $prompt);
+        // Structured steps: the shared answer format, never numbered text steps.
+        self::assertStringContainsString(RecipeSuggestionService::answerFormat(), $prompt);
+        self::assertStringNotContainsStringIgnoringCase('numérot', $prompt);
         self::assertGreaterThan(
             (int) strpos($prompt, '===== DONNÉES ====='),
             (int) strpos($prompt, RecipeImportFormat::exampleJson()),

@@ -18,11 +18,27 @@ use PHPUnit\Framework\TestCase;
  */
 class RecipeImportFormatTest extends TestCase
 {
-    public function testTheExampleSurvivesNormalizationUnchanged(): void
+    public function testTheExampleSurvivesNormalizationWithItsStructureAndSpices(): void
     {
-        $normalized = (new RecipeNormalizer())->normalize(RecipeImportFormat::EXAMPLE);
+        $example = RecipeImportFormat::EXAMPLE;
+        $normalized = (new RecipeNormalizer())->normalize($example);
 
-        self::assertEquals(self::sortDeep(RecipeImportFormat::EXAMPLE), self::sortDeep($normalized));
+        // The steps are written as objects and served as texts plus details,
+        // aligned by position: nothing of them is lost on the way.
+        self::assertSame(array_column($example['steps'], 'text'), $normalized['steps']);
+        self::assertEquals(
+            array_map(static function (array $step): array {
+                unset($step['text']);
+
+                return $step;
+            }, $example['steps']),
+            $normalized['stepDetails'],
+        );
+        self::assertEquals($example['spices'], $normalized['spices']);
+
+        // Every other field asked for is kept as written, and none kept is missing.
+        unset($example['steps'], $example['spices'], $normalized['steps'], $normalized['stepDetails'], $normalized['spices']);
+        self::assertEquals(self::sortDeep($example), self::sortDeep($normalized));
     }
 
     public function testTheInstructionsCarryTheExampleAndEveryUnit(): void
