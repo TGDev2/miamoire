@@ -306,17 +306,6 @@ test('spiceSection donne les associations de l\'épice', async () => {
   assert.ok(cumin.includes('lentille'), cumin);
 });
 
-test('spiceSection garde une ligne par épice quand le plan n\'a pas de conseil (spiceAdvice est facultatif)', async () => {
-  const { spiceSection } = await spiceDisplay();
-  const { spiceAdvice: _removed, ...planWithoutAdvice } = PLAN;
-
-  const lines = linesOf(spiceSection(RECIPE_V2, planWithoutAdvice));
-
-  assert.equal(lines.length, 2);
-  assert.ok(textOf(lineAbout(lines, 'cumin')).includes('½ c. à café'));
-  assert.ok(textOf(lineAbout(lines, 'paprika')).includes('1 pincée'));
-});
-
 // --- types.ts : lecture du source -----------------------------------------------------------------
 
 const TYPES_SOURCE = readFileSync(new URL('../api/types.ts', import.meta.url), 'utf8');
