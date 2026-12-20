@@ -19,6 +19,8 @@ final readonly class RecipePlan
      * @param list<RecipePlanLine> $lines
      * @param list<string>         $checkedExclusions exclusions strictes réellement
      *                                                 confrontées à la composition des produits
+     * @param list<array<string, mixed>> $spiceAdvice what the code says about each
+     *                                                 spice of the recipe ({@see \App\Service\Food\SpiceAdvisor})
      */
     public function __construct(
         public RecipePlanStatus $status,
@@ -26,6 +28,7 @@ final readonly class RecipePlan
         public array $lines,
         public array $checkedExclusions,
         public \DateTimeImmutable $evaluatedAt,
+        public array $spiceAdvice = [],
     ) {
     }
 }

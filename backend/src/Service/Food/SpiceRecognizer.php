@@ -6,6 +6,7 @@ namespace App\Service\Food;
 
 use App\Entity\HouseholdProductVariant;
 use App\Enum\ProductTrait;
+use App\Enum\UnitFamily;
 use App\Service\TextNormalizer;
 
 /**
@@ -126,6 +127,15 @@ final class SpiceRecognizer
     public function recognizeVariant(HouseholdProductVariant $variant): ?array
     {
         return $this->recognize($variant->getName(), $variant->getTraits());
+    }
+
+    /**
+     * Whether a variant of the stock is managed as a spice: recognized, and
+     * not counted in portions (a portion of « curry » is a dish).
+     */
+    public function isStockSpice(HouseholdProductVariant $variant): bool
+    {
+        return UnitFamily::Serving !== $variant->getUnitFamily() && null !== $this->recognizeVariant($variant);
     }
 
     /**

@@ -10,12 +10,12 @@ use App\Enum\Allergen;
 use App\Enum\RecipePlanStatus;
 use App\Enum\SafetyVerdict;
 use App\Enum\Unit;
-use App\Enum\UnitFamily;
 use App\Repository\HouseholdProductVariantRepository;
 use App\Service\Ai\Safety\DietaryGuard;
 use App\Service\Ai\Safety\DietaryViolation;
 use App\Service\Ai\Safety\ProductAllergenAssessor;
 use App\Service\Ai\Safety\RecipeSafetyFilter;
+use App\Service\Food\SpiceAdvisor;
 use App\Service\Food\SpiceRecognizer;
 use App\Service\Stock\FefoAllocator;
 use App\Service\TextNormalizer;
@@ -45,6 +45,7 @@ final class RecipePlanService
         private readonly FefoAllocator $allocator,
         private readonly TextNormalizer $normalizer,
         private readonly SpiceRecognizer $spiceRecognizer,
+        private readonly SpiceAdvisor $spiceAdvisor,
     ) {
     }
 
@@ -132,7 +133,12 @@ final class RecipePlanService
             }
         }
 
-        return $this->summarize($lines, $lexicalViolation, $strictAllergens);
+        return $this->summarize(
+            $lines,
+            $lexicalViolation,
+            $strictAllergens,
+            $this->spiceAdvisor->advise($household, $guard, $recipe),
+        );
     }
 
     /**
@@ -165,8 +171,7 @@ final class RecipePlanService
 
     private function isSpice(HouseholdProductVariant $variant): bool
     {
-        return UnitFamily::Serving !== $variant->getUnitFamily()
-            && null !== $this->spiceRecognizer->recognizeVariant($variant);
+        return $this->spiceRecognizer->isStockSpice($variant);
     }
 
     /**
@@ -323,10 +328,11 @@ final class RecipePlanService
     }
 
     /**
-     * @param list<RecipePlanLine> $lines
-     * @param list<Allergen>       $strictAllergens
+     * @param list<RecipePlanLine>       $lines
+     * @param list<Allergen>             $strictAllergens
+     * @param list<array<string, mixed>> $spiceAdvice
      */
-    private function summarize(array $lines, ?DietaryViolation $lexicalViolation, array $strictAllergens): RecipePlan
+    private function summarize(array $lines, ?DietaryViolation $lexicalViolation, array $strictAllergens, array $spiceAdvice): RecipePlan
     {
         $checkedExclusions = array_map(static fn (Allergen $allergen): string => $allergen->label(), $strictAllergens);
 
@@ -337,6 +343,7 @@ final class RecipePlanService
                 $lines,
                 $checkedExclusions,
                 new \DateTimeImmutable(),
+                $spiceAdvice,
             );
         }
 
@@ -350,6 +357,6 @@ final class RecipePlanService
             }
         }
 
-        return new RecipePlan($status, $reason, $lines, $checkedExclusions, new \DateTimeImmutable());
+        return new RecipePlan($status, $reason, $lines, $checkedExclusions, new \DateTimeImmutable(), $spiceAdvice);
     }
 }

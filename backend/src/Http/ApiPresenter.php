@@ -339,6 +339,8 @@ class ApiPresenter
             ),
             'checkedExclusions' => $plan->checkedExclusions,
             'evaluatedAt' => $plan->evaluatedAt->format(\DATE_ATOM),
+            // Recomputed with the plan, never stored.
+            'spiceAdvice' => $plan->spiceAdvice,
         ];
     }
 

@@ -18,6 +18,7 @@ use App\Service\Ai\Safety\DietaryGuardFactory;
 use App\Service\Ai\Safety\RecipeSafetyFilter;
 use App\Service\Inventory\InventoryAggregator;
 use App\Service\Inventory\InventoryLine;
+use App\Service\Inventory\SpiceShelf;
 use App\Service\TextNormalizer;
 use App\Service\UnitConverter;
 use Doctrine\ORM\EntityManagerInterface;
@@ -55,6 +56,7 @@ class RecipeSuggestionService
         private readonly SeasonalContextFactory $seasons,
         private readonly EntityManagerInterface $entityManager,
         private readonly UnitConverter $converter,
+        private readonly SpiceShelf $spiceShelf,
     ) {
     }
 
@@ -161,8 +163,8 @@ class RecipeSuggestionService
 
     /**
      * A recipe as the model wrote it, brought to the served v2 form: `steps` as
-     * texts, `stepDetails` and `spices` checked by code, a spice key the model
-     * was never given reset to `""`. Every other field stays as the model wrote
+     * texts, `stepDetails` and `spices` checked by code, a spice key that is
+     * neither on the shelf nor a spice of the inventory reset to `""`. Every other field stays as the model wrote
      * it — the filters and the plan that follow judge those.
      *
      * @param array<string, mixed> $recipe
@@ -173,29 +175,9 @@ class RecipeSuggestionService
     public static function structureModelRecipe(array $recipe, array $payload): array
     {
         $structure = RecipeStructure::fromRecipe($recipe);
-        $structure['spices'] = RecipeStructure::withKnownSpiceKeys($structure['spices'], self::payloadKeys($payload));
+        $structure['spices'] = RecipeStructure::withKnownSpiceKeys($structure['spices'], SpiceShelf::spiceKeys($payload));
 
         return array_merge($recipe, $structure);
-    }
-
-    /**
-     * The keys the model was given, the only ones a spice may designate.
-     *
-     * @param array<string, mixed> $payload
-     *
-     * @return list<string>
-     */
-    private static function payloadKeys(array $payload): array
-    {
-        $keys = [];
-
-        foreach (is_array($payload['inventory'] ?? null) ? $payload['inventory'] : [] as $line) {
-            if (is_array($line) && is_string($line['key'] ?? null)) {
-                $keys[] = $line['key'];
-            }
-        }
-
-        return $keys;
     }
 
     /**
@@ -204,13 +186,14 @@ class RecipeSuggestionService
      * them, for a guard with no exclusion, no required or desired ingredient and
      * no anti-repetition history. The chain check sends this to every model.
      *
-     * @param list<InventoryLine> $inventory
+     * @param list<InventoryLine>                                                             $inventory
+     * @param list<array{key: string, ingredient: string, level: string, lastUsedDaysAgo: ?int}> $spiceShelf
      *
      * @return array{systemPrompt: string, userPayload: string}
      */
-    public function requestForStock(array $inventory, RecipeRequest $request): array
+    public function requestForStock(array $inventory, RecipeRequest $request, array $spiceShelf = []): array
     {
-        $assembled = $this->assemble($inventory, new DietaryGuard(new TextNormalizer(), []), $request, []);
+        $assembled = $this->assemble($inventory, new DietaryGuard(new TextNormalizer(), []), $request, [], $spiceShelf);
 
         return self::modelRequest($assembled['systemPrompt'], $assembled['payload']);
     }
@@ -342,15 +325,18 @@ class RecipeSuggestionService
     {
         $guard = $this->guards->for($household);
         $inventory = $this->aggregator->aggregate($household, guard: $guard);
+        $shelf = $this->spiceShelf->for($household, $inventory);
 
         $data = json_encode(self::markExpired([
             ...$this->seasons->for(new \DateTimeImmutable('today'))->toAiPayload(),
             'dietaryExclusions' => $guard->exclusions(),
             'currentRecipe' => $recipe,
-            'inventory' => array_map(static fn (InventoryLine $line) => $line->toAiPayload(), $inventory),
+            'inventory' => array_map(static fn (InventoryLine $line) => $line->toAiPayload(), SpiceShelf::withoutShelf($inventory, $shelf)),
+            'spiceShelf' => $shelf,
         ]), \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES);
         $importScope = self::importScope();
         $consumptionRules = self::consumptionRules();
+        $spiceRules = self::spiceRules();
         $answerFormat = self::answerFormat();
 
         return <<<PROMPT
@@ -368,9 +354,11 @@ class RecipeSuggestionService
               priorité et signale-la (« date dépassée le … »). Une part `frozen` est au
               congélateur : sa date n'est qu'une date de qualité, et l'aliment doit décongeler
               ou se cuire surgelé. Un aliment absent de `inventory` va dans
-              `missingIngredients`.
+              `missingIngredients`. Mes épices sont à part, dans `spiceShelf`.
 
             {$consumptionRules}
+
+            {$spiceRules}
 
             ===== DONNÉES =====
 
@@ -483,16 +471,21 @@ class RecipeSuggestionService
                 : 'Aucun aliment de votre inventaire ne respecte les exclusions du foyer.');
         }
 
+        // Checked on the whole stock first: a pantry of spices only is not empty.
+        $shelf = $this->spiceShelf->for($household, $inventory);
+
         return ['guard' => $guard, 'inventory' => $inventory]
-            + $this->assemble($inventory, $guard, $request, $household->getRecentRecipeSuggestions());
+            + $this->assemble($inventory, $guard, $request, $household->getRecentRecipeSuggestions(), $shelf);
     }
 
     /**
      * The part of `prepare()` that needs no database: priorities, season,
-     * message and instruction, from an inventory already read.
+     * message and instruction, from an inventory already read. The spices of
+     * the shelf leave `inventory`: one fact, said once.
      *
-     * @param list<InventoryLine> $inventory
-     * @param list<string>        $recentNames
+     * @param list<InventoryLine>                                                             $inventory
+     * @param list<string>                                                                    $recentNames
+     * @param list<array{key: string, ingredient: string, level: string, lastUsedDaysAgo: ?int}> $spiceShelf
      *
      * @return array{
      *     required: ?ResolvedPriority,
@@ -501,7 +494,7 @@ class RecipeSuggestionService
      *     systemPrompt: string,
      * }
      */
-    private function assemble(array $inventory, DietaryGuard $guard, RecipeRequest $request, array $recentNames): array
+    private function assemble(array $inventory, DietaryGuard $guard, RecipeRequest $request, array $recentNames, array $spiceShelf = []): array
     {
         ['required' => $required, 'desired' => $desired] = $this->resolvePriorities($inventory, $request->priorities);
 
@@ -531,7 +524,8 @@ class RecipeSuggestionService
                 static fn (FoodGroup $group): string => $group->value,
                 $request->foodGroups,
             ),
-            'inventory' => array_map(static fn (InventoryLine $line) => $line->toAiPayload(), $inventory),
+            'inventory' => array_map(static fn (InventoryLine $line) => $line->toAiPayload(), SpiceShelf::withoutShelf($inventory, $spiceShelf)),
+            'spiceShelf' => $spiceShelf,
         ];
 
         return [
@@ -818,6 +812,7 @@ class RecipeSuggestionService
         array $foodGroups,
     ): string {
         $consumptionRules = self::consumptionRules();
+        $spiceRules = self::spiceRules();
         $traits = $this->traitGlossary();
         $cuts = $this->cutGlossary();
         $today = $season->todayLabel();
@@ -911,8 +906,8 @@ class RecipeSuggestionService
             personnes, le type de repas, une préférence chaude ou froide, le temps
             disponible, les équipements utilisables, les exclusions alimentaires,
             l'autorisation ou non d'ajouter des ingrédients manquants, les composantes
-            exigées dans chaque plat (`requiredFoodGroups`, souvent vide), et
-            l'inventaire du foyer.
+            exigées dans chaque plat (`requiredFoodGroups`, souvent vide),
+            l'inventaire du foyer et son étagère à épices (`spiceShelf`).
 
             Nous sommes le {$today}, donc en {$seasonLabel}. C'est la référence de toutes
             les dates que tu liras : une échéance `useBy` ne veut rien dire sans elle.
@@ -933,6 +928,11 @@ class RecipeSuggestionService
             porter `traits`, `category`, `notes`, `quantityIsEstimated` et
             `expirationIsEstimated`, qui décrivent l'état réel de l'aliment et la confiance
             qu'on peut lui accorder.
+
+            `spiceShelf` liste à part les épices du foyer, absentes de l'inventaire :
+            pour chacune, sa clé `key`, son libellé `ingredient`, le niveau du pot
+            `level` et `lastUsedDaysAgo`, le nombre de jours depuis son dernier emploi
+            dans une recette (null : aucun depuis six mois).
 
             `perishable` à true signale un produit frais, sans emballage qui le protège.
             `approxWeightPerPiece`, quand elle est présente, donne le poids indicatif
@@ -1067,8 +1067,35 @@ class RecipeSuggestionService
             {$gear}{$imposed}{$wished}{$composition}{$safety}{$recentAvoidance}
             {$consumptionRules}
 
+            {$spiceRules}
+
             Une action par étape, courte mais concrète, avec ses champs (voir règle 14).
             PROMPT;
+    }
+
+    /**
+     * How a recipe uses the spice shelf: better, not more. Shared by the
+     * generation and both prompts that leave the app. Kept short on purpose:
+     * every word is read on each attempt, and the lexicon is the code's job.
+     */
+    private static function spiceRules(): string
+    {
+        return <<<'RULES'
+            À propos des épices (`spices`) — mieux les utiliser, pas en mettre plus :
+
+            - Prends dans `spiceShelf` les épices qui s'accordent avec les ingrédients du
+              plat : une ou deux bien choisies valent mieux que cinq.
+            - Varie les épices d'une proposition à l'autre.
+            - Quand le plat s'y prête, sans sacrifier la cohérence, mets en avant une épice
+              peu utilisée : `lastUsedDaysAgo` null ou d'au moins 30.
+            - Chaque épice a une dose précise, `amount` + `measure`, adaptée au nombre de
+              personnes : jamais « un peu de » ni « à votre goût ».
+            - `technique` et `how` en mots simples ; `step` : le numéro de l'étape où
+              l'épice entre.
+            - `key` : la clé de l'épice dans `spiceShelf`, sinon "".
+            - Aucune épice dans `stockConsumptionProposal` : l'application retire elle-même
+              la dose écrite dans `spices`.
+            RULES;
     }
 
     /**

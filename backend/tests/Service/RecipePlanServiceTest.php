@@ -17,6 +17,7 @@ use App\Repository\HouseholdProductVariantRepository;
 use App\Repository\StockItemRepository;
 use App\Service\Ai\RecipePlanService;
 use App\Service\Food\FoodTermMatcher;
+use App\Service\Food\SpiceAdvisor;
 use App\Service\Food\SpiceLexicon;
 use App\Service\Food\SpiceRecognizer;
 use App\Service\Ai\Safety\DietaryGuard;
@@ -188,6 +189,7 @@ class RecipePlanServiceTest extends TestCase
             new FefoAllocator($stockItems, new UnitConverter()),
             $this->normalizer,
             new SpiceRecognizer(new FoodTermMatcher($this->normalizer), $this->normalizer, new SpiceLexicon()),
+            new SpiceAdvisor($stockItems, $variants, new SpiceRecognizer(new FoodTermMatcher($this->normalizer), $this->normalizer, new SpiceLexicon())),
         );
     }
 

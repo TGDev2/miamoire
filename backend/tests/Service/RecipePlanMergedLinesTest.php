@@ -16,6 +16,7 @@ use App\Service\Ai\RecipePlan;
 use App\Service\Ai\RecipePlanLine;
 use App\Service\Ai\RecipePlanService;
 use App\Service\Food\FoodTermMatcher;
+use App\Service\Food\SpiceAdvisor;
 use App\Service\Food\SpiceLexicon;
 use App\Service\Food\SpiceRecognizer;
 use App\Service\Ai\Safety\DietaryGuard;
@@ -138,6 +139,7 @@ class RecipePlanMergedLinesTest extends TestCase
             new FefoAllocator($stockItems, new UnitConverter()),
             $this->normalizer,
             new SpiceRecognizer(new FoodTermMatcher($this->normalizer), $this->normalizer, new SpiceLexicon()),
+            new SpiceAdvisor($stockItems, $variants, new SpiceRecognizer(new FoodTermMatcher($this->normalizer), $this->normalizer, new SpiceLexicon())),
         );
 
         $recipe = [
