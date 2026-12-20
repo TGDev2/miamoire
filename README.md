@@ -343,6 +343,34 @@ les propositions suivantes, et donc tout le reste.
 Le serveur n'a rien eu à changer : il validait déjà une proposition arbitraire,
 plutôt que de faire confiance à celle qu'il avait lui-même renvoyée.
 
+### Les épices, déduites par dose
+
+Une recette v2 porte ses épices (`spices`) en pincées et en cuillères. À la
+confirmation, chaque entrée dont la `key` désigne une épice du foyer est déduite par
+FEFO, avec un mouvement de consommation « Recette : … » comme le reste. La dose est
+convertie par une table tenue par le code (`SpiceDoseTable`) : pincée 0,3 g / 0,3 ml,
+cuillère à café 2,5 g / 5 ml, cuillère à soupe 7,5 g / 15 ml ; un pot compté à la
+pièce vaut 40 g. Le serveur le fait depuis le document, pour l'ancienne application
+comme pour la nouvelle.
+
+Trois règles (`SpiceConsumptionPlanner`) :
+
+- **une épice ne bloque jamais tant que le pot n'est pas vide** : quand la dose
+  dépasse ce qui reste (lu sous verrou), elle est plafonnée au reste ; vide ou sans
+  lot, elle donne une ligne à zéro. Le tout ou rien ne vaut que pour les autres
+  aliments ;
+- **la même règle pour une ligne de `stockConsumptionProposal` qui vise une épice**
+  (recette v1, ancienne application) ;
+- **une épice n'est jamais déduite deux fois** : présente dans `spices` et dans la
+  proposition, seule la dose de `spices` compte.
+
+La réponse porte une ligne par épice, avec les clés d'une ligne ordinaire (que
+l'ancienne application lit), un `shortfall` toujours nul et `spiceLevelAfter`, le
+niveau du pot après coup. Les doses entrent dans l'empreinte de la clé d'opération :
+la même clé rejouée avec un autre document est refusée. Le plan de préparation suit
+la même règle : une épice entamée ne met pas la recette « à acheter », une épice vide
+est signalée sans changer le statut.
+
 ### Imposer un aliment
 
 On peut désigner **un** aliment de l'inventaire que les trois recettes devront
