@@ -122,6 +122,32 @@ class RecipeConfirmationConcurrencyTest extends DatabaseTestCase
     }
 
     /**
+     * Les doses d'épices du document sont déduites elles aussi : la même clé
+     * rejouée avec une autre dose est un autre geste, refusé comme une autre
+     * proposition. Rejouée à l'identique, elle reste un rejeu.
+     */
+    public function testReusingAKeyWithAnotherSpiceDoseIsRefused(): void
+    {
+        $cumin = $this->makeVariant($this->household, 'Cumin moulu', Unit::Gram);
+        $this->makeLot($this->household, $cumin, 40, Unit::Gram);
+        $this->entityManager->flush();
+
+        $recipe = static fn (string $measure): array => ['spices' => [[
+            'label' => 'Cumin moulu', 'key' => $cumin->getSlug(), 'amount' => 1, 'measure' => $measure,
+            'step' => 1, 'technique' => 'bloom_in_fat', 'how' => 'Le faire chauffer avant les tomates.',
+        ]]];
+
+        $this->service->confirm($this->household, $this->member, $this->proposal(100), 'Salade', 'operation-key-iiii9999', $recipe('teaspoon'));
+        $replay = $this->service->confirm($this->household, $this->member, $this->proposal(100), 'Salade', 'operation-key-iiii9999', $recipe('teaspoon'));
+        self::assertTrue($replay['replayed']);
+
+        $this->expectException(StockException::class);
+        $this->expectExceptionMessage('déjà servi');
+
+        $this->service->confirm($this->household, $this->member, $this->proposal(100), 'Salade', 'operation-key-iiii9999', $recipe('tablespoon'));
+    }
+
+    /**
      * L'unicité n'est pas une convention applicative : elle est refusée par la base,
      * y compris si deux processus contournaient la lecture préalable.
      */

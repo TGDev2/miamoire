@@ -129,4 +129,33 @@ class ProposalConsolidatorTest extends TestCase
             $this->consolidator->hash($lines, 'Riz cantonais'),
         );
     }
+
+    /** Sans épices, l'empreinte est celle d'avant leur arrivée : une opération déjà enregistrée se rejoue toujours. */
+    public function testTheHashWithoutSpicesIsUnchanged(): void
+    {
+        $lines = $this->consolidator->consolidate([
+            ['key' => 'tomate', 'label' => 'Tomates', 'quantity' => 200, 'unit' => 'g'],
+        ]);
+
+        self::assertSame(
+            hash('sha256', 'Ratatouille|tomate:200.000:g'),
+            $this->consolidator->hash($lines, 'Ratatouille', []),
+        );
+    }
+
+    /** La même proposition avec une autre dose d'épice est un autre geste. */
+    public function testTheHashChangesWithTheSpiceDoses(): void
+    {
+        $lines = $this->consolidator->consolidate([
+            ['key' => 'tomate', 'label' => 'Tomates', 'quantity' => 200, 'unit' => 'g'],
+        ]);
+
+        $without = $this->consolidator->hash($lines, 'Ratatouille');
+        $teaspoon = $this->consolidator->hash($lines, 'Ratatouille', ['cumin-moulu:1.000:teaspoon']);
+        $tablespoon = $this->consolidator->hash($lines, 'Ratatouille', ['cumin-moulu:1.000:tablespoon']);
+
+        self::assertNotSame($without, $teaspoon);
+        self::assertNotSame($teaspoon, $tablespoon);
+        self::assertSame($teaspoon, $this->consolidator->hash($lines, 'Ratatouille', ['cumin-moulu:1.000:teaspoon']));
+    }
 }
