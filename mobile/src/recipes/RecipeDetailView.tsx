@@ -31,6 +31,7 @@ import * as haptics from '../haptics';
 import type { CookRoute } from './CookMode';
 import { TimerTray } from '../timers/TimerTrayView';
 import { useTimers } from '../timers/TimerProvider';
+import { spiceSection } from '../spices/spiceDisplay';
 import { readSteps } from './recipeSteps';
 import { colors, feasibilityPresentation, font, mealSlotOptions, radius, spacing, text, thermal } from '../theme';
 
@@ -99,6 +100,7 @@ export function RecipeDetailView({
    * enregistrer une proposition en cours de route ne change pas la session.
    */
   const steps = useMemo(() => readSteps(recipe).steps, [recipe]);
+  const spiceLines = useMemo(() => spiceSection(recipe, plan), [recipe, plan]);
   const cookingOrigin = useRef({ savedId, mealPlanEntryId });
   const [openingCook, setOpeningCook] = useState(false);
   const { timers } = useTimers();
@@ -526,6 +528,32 @@ export function RecipeDetailView({
         elle s'ajoute à vos recettes, celle-ci reste telle quelle.
       </Text>
 
+      {spiceLines.length > 0 ? (
+        <View testID="spiceSection">
+          <SectionTitle>Épices du plat</SectionTitle>
+          {spiceLines.map((line, position) => (
+            <View key={`spice-${position}`} style={styles.spiceRow}>
+              <View style={styles.spiceHead}>
+                <Text style={[text.subheading, styles.flex]}>{line.label}</Text>
+                <Text style={text.dataStrong}>{line.dose}</Text>
+              </View>
+              <Text style={text.small}>
+                {[line.moment, line.technique].filter((part) => part !== null).join(' · ')}
+              </Text>
+              {line.stock !== null ? (
+                <Text style={[text.small, line.stock === 'Pas dans le stock' && styles.spiceMissing]}>
+                  {line.stock === 'Pas dans le stock' ? line.stock : `En stock : ${line.stock}`}
+                </Text>
+              ) : null}
+              {line.substitute !== null ? <Text style={text.small}>{line.substitute}</Text> : null}
+              {line.pairsWith.length > 0 ? (
+                <Text style={text.small}>Va bien avec : {line.pairsWith.join(', ')}</Text>
+              ) : null}
+            </View>
+          ))}
+        </View>
+      ) : null}
+
       <SectionTitle>Depuis votre stock</SectionTitle>
       {recipe.ingredientsFromInventory.map((ingredient, position) => {
         const key = ingredient.key;
@@ -786,6 +814,14 @@ const styles = StyleSheet.create({
   save: { marginTop: spacing.lg },
   saved: { backgroundColor: colors.surfaceSunk },
   planCard: { marginTop: spacing.md },
+  spiceRow: {
+    paddingVertical: spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    gap: 2,
+  },
+  spiceHead: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.md },
+  spiceMissing: { color: colors.ink, fontFamily: font.sansSemiBold },
   fieldLabel: { ...text.label, marginTop: spacing.md },
   chips: { flexDirection: 'row', flexWrap: 'wrap', marginTop: spacing.sm },
   spaced: { marginTop: spacing.md },

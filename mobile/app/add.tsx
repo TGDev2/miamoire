@@ -16,6 +16,7 @@ import { ApiError, api, generateOperationKey } from '../src/api/client';
 import { keepsOperationKey } from '../src/api/operationKeys';
 import { useFeedback } from '../src/components/Feedback';
 import * as haptics from '../src/haptics';
+import { ADJUSTABLE_LEVELS, levelGauge, recognizeSpice } from '../src/spices/spiceDisplay';
 import type {
   FoodNature,
   FoodProfile,
@@ -23,6 +24,7 @@ import type {
   ProductCutValue,
   ProductTraitValue,
   Reference,
+  SpiceLevelValue,
   Unit,
 } from '../src/api/types';
 import {
@@ -82,6 +84,8 @@ export default function AddScreen() {
   const [brand, setBrand] = useState('');
   const [quantity, setQuantity] = useState('');
   const [unit, setUnit] = useState<Unit>('g');
+  /** Un pot d'épice se saisit par son niveau : « Plein » par défaut, aucun poids à donner. */
+  const [spiceLevel, setSpiceLevel] = useState<SpiceLevelValue>('full');
   const [location, setLocation] = useState('pantry');
   const [traits, setTraits] = useState<ProductTraitValue[]>([]);
   /**
@@ -234,6 +238,12 @@ export default function AddScreen() {
 
   const counted = isFresh && isCountedUnit(unit);
 
+  // Reconnu comme épice par le référentiel du serveur : le champ quantité laisse place aux niveaux.
+  const isSpice = recognizeSpice(product?.name ?? name, reference?.spices) !== null;
+  const spiceLevelOptions =
+    reference?.spiceLevels?.map((option) => ({ value: option.value, label: option.label })) ??
+    ADJUSTABLE_LEVELS.map((value) => ({ value, label: levelGauge(value)?.label ?? value }));
+
   /**
    * Une date estimée, posée d'office et affichée.
    *
@@ -314,6 +324,7 @@ export default function AddScreen() {
     setName('');
     setBrand('');
     setQuantity('');
+    setSpiceLevel('full');
     setTraits([]);
     setCut(null);
     setCutTouched(false);
@@ -336,7 +347,7 @@ export default function AddScreen() {
     // Un aliment compté n'a rien à saisir de plus : chaque exemplaire vaut une pièce.
     const perPackage = counted ? 1 : Number(quantity.replace(',', '.'));
 
-    if (!Number.isFinite(perPackage) || perPackage <= 0) {
+    if (!isSpice && (!Number.isFinite(perPackage) || perPackage <= 0)) {
       setError(
         isFresh
           ? 'Indiquez une quantité strictement positive.'
@@ -360,8 +371,10 @@ export default function AddScreen() {
           name: product ? undefined : name.trim(),
           brand: product ? undefined : brand.trim() || undefined,
           numberOfPackages: 1,
-          quantityPerPackage: perPackage,
-          unit,
+          // Un pot d'épice part avec son niveau, sans poids : le serveur choisit la taille du pot.
+          quantityPerPackage: isSpice ? undefined : perPackage,
+          unit: isSpice ? undefined : unit,
+          spiceLevel: isSpice ? spiceLevel : undefined,
           storageLocation: location,
           // Sans sélection, le serveur déduit l'état du libellé plutôt que de le vider.
           traits: traits.length > 0 ? traits : undefined,
@@ -485,7 +498,22 @@ export default function AddScreen() {
 
       <SectionTitle>Combien en ajoutez-vous ?</SectionTitle>
 
-      {counted ? (
+      {isSpice ? (
+        /* Une épice se juge à l'œil : le pot est plein, à moitié, presque fini. Aucun poids à donner. */
+        <>
+          <Text style={styles.help}>C'est une épice : dites seulement où en est le pot.</Text>
+          <View style={styles.chips}>
+            {spiceLevelOptions.map((option) => (
+              <Chip
+                key={option.value}
+                label={option.label}
+                selected={spiceLevel === option.value}
+                onPress={() => setSpiceLevel(option.value)}
+              />
+            ))}
+          </View>
+        </>
+      ) : counted ? (
         /* Le cas de la courgette : un seul chiffre, et rien d'autre. Un exemplaire
            vaut une pièce, donc le compteur du lot EST le nombre de courgettes. */
         <>
@@ -541,7 +569,7 @@ export default function AddScreen() {
         </>
       )}
 
-      {total > 0 && !counted ? (
+      {total > 0 && !counted && !isSpice ? (
         <Text style={styles.total}>
           Total ajouté au stock : {formatNumber(total)} {unitLabel}
         </Text>

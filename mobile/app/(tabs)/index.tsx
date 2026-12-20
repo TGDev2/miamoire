@@ -15,6 +15,7 @@ import { api, generateOperationKey } from '../../src/api/client';
 import { createOperationKeys } from '../../src/api/operationKeys';
 import type { Reference, StockItem } from '../../src/api/types';
 import { useFeedback } from '../../src/components/Feedback';
+import { SpiceGauge } from '../../src/components/SpiceGauge';
 import { Horizon, matchesHorizon, type HorizonSelection } from '../../src/components/Horizon';
 import {
   Button,
@@ -473,7 +474,7 @@ const StockRow = React.memo(function StockRow({
         accessibilityRole="button"
         // Sans cela, le lecteur d'écran énumère cinq textes séparés puis un badge,
         // sans dire qu'ils forment une ligne ni qu'elle s'ouvre.
-        accessibilityLabel={`${item.variant.culinaryLabel}, ${item.displayQuantity} ${item.displayUnit}, ${item.storageLocationLabel}, ${presentation.label}. ${deadlineSentence(deadline.days, deadline.estimated, deadline.basis)}`}
+        accessibilityLabel={`${item.variant.culinaryLabel}, ${item.spice ? `niveau ${item.spice.levelLabel}` : `${item.displayQuantity} ${item.displayUnit}`}, ${item.storageLocationLabel}, ${presentation.label}. ${deadlineSentence(deadline.days, deadline.estimated, deadline.basis)}`}
         accessibilityHint="Ouvre la fiche de l'aliment"
       >
         <View style={styles.rowTop}>
@@ -486,11 +487,22 @@ const StockRow = React.memo(function StockRow({
         </View>
 
         {/* Le tilde dit « la machine suppose » — le même signe que sur le cachet. */}
-        <Text style={[text.data, styles.rowMeta]}>
-          {item.quantityIsEstimated ? '~' : ''}
-          {item.displayQuantity} {item.displayUnit} · {item.storageLocationLabel}
-          {item.variant.brand ? ` · ${item.variant.brand}` : ''}
-        </Text>
+        {item.spice ? (
+          /* Un pot d'épice se lit à son niveau : des grammes ne diraient rien à celui qui l'a rempli. */
+          <View style={[styles.rowMeta, styles.rowSpice]}>
+            <SpiceGauge level={item.spice.level} />
+            <Text style={text.data}>
+              {item.storageLocationLabel}
+              {item.variant.brand ? ` · ${item.variant.brand}` : ''}
+            </Text>
+          </View>
+        ) : (
+          <Text style={[text.data, styles.rowMeta]}>
+            {item.quantityIsEstimated ? '~' : ''}
+            {item.displayQuantity} {item.displayUnit} · {item.storageLocationLabel}
+            {item.variant.brand ? ` · ${item.variant.brand}` : ''}
+          </Text>
+        )}
 
         {note ? <Text style={[text.small, styles.rowNote]}>{note}</Text> : null}
       </Pressable>
@@ -552,6 +564,7 @@ const styles = StyleSheet.create({
   rowTop: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
   rowTitle: { flex: 1 },
   rowMeta: { marginTop: spacing.sm },
+  rowSpice: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.md },
   rowNote: { marginTop: 2 },
 
   take: {

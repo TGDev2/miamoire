@@ -47,6 +47,7 @@ import {
   TIMELINE_REFRESH_MS,
   timelineView,
 } from '../timeline/timelineView';
+import { spiceLinesForStep, spiceStepText } from '../spices/spiceDisplay';
 import { readSteps } from './recipeSteps';
 
 type CookTab = 'steps' | 'timeline';
@@ -306,6 +307,8 @@ export function CookMode({ session: initial, initialStep }: { session: CookingSe
           const checked = session.stepsDone.includes(position);
           const button = timerButtonFor(step);
           const running = isTimerRunning(position);
+          // Les épices qui entrent à cette étape : dose et geste, sans quitter la page.
+          const spiceLines = spiceLinesForStep(recipe, position);
 
           return (
             <View
@@ -334,6 +337,12 @@ export function CookMode({ session: initial, initialStep }: { session: CookingSe
 
                 <View style={styles.stepBody}>
                   <StepText value={step.text} />
+                  {spiceLines.map((line, spiceIndex) => (
+                    <View key={`spice-${spiceIndex}`} style={styles.spice}>
+                      <Text style={styles.spiceLine}>{spiceStepText(line)}</Text>
+                      {line.how ? <Text style={styles.spiceHow}>{line.how}</Text> : null}
+                    </View>
+                  ))}
                 </View>
               </Pressable>
 
@@ -487,6 +496,9 @@ const styles = StyleSheet.create({
   /** Faite : elle reste lisible — on doit pouvoir revenir en arrière — mais recule. */
   stepDone: { opacity: 0.42, backgroundColor: colors.surfaceSunk },
   stepBody: { flex: 1, paddingTop: 3 },
+  spice: { marginTop: spacing.md, paddingLeft: spacing.md, borderLeftWidth: 1, borderLeftColor: colors.borderStrong },
+  spiceLine: { fontFamily: font.sansSemiBold, fontSize: 21, lineHeight: 31, color: colors.ink },
+  spiceHow: { fontFamily: font.sans, fontSize: 21, lineHeight: 31, color: colors.inkMuted },
 
   marker: {
     width: 32,

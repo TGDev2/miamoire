@@ -4,7 +4,7 @@
  * TypeScript pur (testé par `node:test`) : aucun import React Native ni Expo. Le serveur reste la
  * source de vérité (niveau, substitut, associations) ; ce module ne fait que les écrire en français.
  */
-import type { Recipe, RecipePlan, RecipeSpice, ReferenceSpice, SpiceAdviceLine } from '../api/types.ts';
+import type { Recipe, RecipePlan, RecipeSpice, ReferenceSpice, SpiceAdviceLine, SpiceLevelValue } from '../api/types.ts';
 import { spicesForStep } from '../recipes/recipeSteps.ts';
 
 const FRACTIONS: Record<number, string> = { 0.25: '¼', 0.5: '½', 0.75: '¾' };
@@ -48,6 +48,9 @@ const TECHNIQUES: Record<string, string> = {
 export function techniqueLabel(technique: unknown): string | null {
   return typeof technique === 'string' && Object.hasOwn(TECHNIQUES, technique) ? TECHNIQUES[technique] : null;
 }
+
+/** Les cinq niveaux qu'on choisit d'un appui, du plein au presque vide (« Vide » se lit seulement). */
+export const ADJUSTABLE_LEVELS: SpiceLevelValue[] = ['full', 'three_quarters', 'half', 'quarter', 'almost_empty'];
 
 const LEVELS: Record<string, { filled: number; label: string }> = {
   full: { filled: 5, label: 'Plein' },
