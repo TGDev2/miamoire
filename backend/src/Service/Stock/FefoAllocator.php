@@ -55,6 +55,27 @@ class FefoAllocator
         float $quantity,
         Unit $unit,
     ): FefoPlan {
+        return $this->planFrom($this->lockedLots($variant), $variant, $quantity, $unit);
+    }
+
+    /** Quantité totale disponible pour une variante, exprimée dans l'unité demandée. */
+    public function availableQuantity(HouseholdProductVariant $variant, Unit $unit): float
+    {
+        return $this->sumOf($this->stockItems->findAvailableByVariant($variant), $unit);
+    }
+
+    /**
+     * La même quantité, lue sur des lots verrouillés : ce qui reste vraiment au
+     * moment d'écrire. À n'appeler qu'à l'intérieur d'une transaction.
+     */
+    public function availableQuantityLocked(HouseholdProductVariant $variant, Unit $unit): float
+    {
+        return $this->sumOf($this->lockedLots($variant), $unit);
+    }
+
+    /** @return list<StockItem> déjà triés FEFO */
+    private function lockedLots(HouseholdProductVariant $variant): array
+    {
         $candidates = $this->stockItems->findAvailableByVariant($variant);
 
         $this->stockItems->lockForUpdate(array_map(
@@ -64,15 +85,15 @@ class FefoAllocator
 
         // Relecture après verrouillage : les quantités peuvent avoir changé
         // pendant l'attente du verrou.
-        return $this->planFrom($this->stockItems->findAvailableByVariant($variant), $variant, $quantity, $unit);
+        return $this->stockItems->findAvailableByVariant($variant);
     }
 
-    /** Quantité totale disponible pour une variante, exprimée dans l'unité demandée. */
-    public function availableQuantity(HouseholdProductVariant $variant, Unit $unit): float
+    /** @param list<StockItem> $lots */
+    private function sumOf(array $lots, Unit $unit): float
     {
         $total = 0.0;
 
-        foreach ($this->stockItems->findAvailableByVariant($variant) as $lot) {
+        foreach ($lots as $lot) {
             if ($this->converter->canConvert($unit, $lot->getUnit())) {
                 $total += $this->converter->convert($lot->getRemainingQuantity(), $lot->getUnit(), $unit);
             }
