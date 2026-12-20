@@ -31,7 +31,7 @@ import * as haptics from '../haptics';
 import type { CookRoute } from './CookMode';
 import { TimerTray } from '../timers/TimerTrayView';
 import { useTimers } from '../timers/TimerProvider';
-import { spiceSection } from '../spices/spiceDisplay';
+import { levelGauge, spiceSection } from '../spices/spiceDisplay';
 import { readSteps } from './recipeSteps';
 import { colors, feasibilityPresentation, font, mealSlotOptions, radius, spacing, text, thermal } from '../theme';
 
@@ -278,12 +278,17 @@ export function RecipeDetailView({
       onConfirmed(result);
 
       const detail = result.lines
-        .map(
-          (line) =>
-            `${line.label} : ${line.applied} ${line.unit}${
-              line.quantityWasEstimated ? ' (quantité estimée, à vérifier)' : ''
-            }`,
-        )
+        .map((line) => {
+          // Un pot d'épice se dit à son niveau : « 0.188 piece » ne parlerait à personne.
+          const gauge = levelGauge(line.spiceLevelAfter);
+          if (gauge !== null) {
+            return `${line.label} : niveau ${gauge.label.toLowerCase()}`;
+          }
+
+          return `${line.label} : ${line.applied} ${line.unit}${
+            line.quantityWasEstimated ? ' (quantité estimée, à vérifier)' : ''
+          }`;
+        })
         .join('\n');
 
       Alert.alert(result.replayed ? 'Déjà retiré du stock' : 'Stock mis à jour', detail, [

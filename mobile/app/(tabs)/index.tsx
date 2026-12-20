@@ -437,7 +437,8 @@ function unitTaken(item: StockItem): string {
  * endroit — c'est la même retenue que la leçon nº 35.
  */
 function offersDirectConsume(item: StockItem): boolean {
-  return !item.isArchived && (item.isDiscreteUnit || item.numberOfPackages > 1);
+  // Un pot d'épice se règle par son niveau, sur la fiche : « un de moins » retirerait le pot entier.
+  return !item.isArchived && !item.spice && (item.isDiscreteUnit || item.numberOfPackages > 1);
 }
 
 const StockRow = React.memo(function StockRow({

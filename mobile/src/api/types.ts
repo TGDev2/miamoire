@@ -871,6 +871,8 @@ export interface ConfirmationResponse {
     unit: Unit;
     /** La déduction s'appuie sur une quantité approximative : à vérifier après le repas. */
     quantityWasEstimated: boolean;
+    /** Présent sur la ligne d'une épice : le niveau du pot après la déduction. */
+    spiceLevelAfter?: SpiceLevelValue | 'empty';
     lots: Array<{
       stockItemId: string;
       quantity: number;
