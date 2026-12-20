@@ -16,6 +16,9 @@ use App\Enum\Unit;
 use App\Repository\HouseholdProductVariantRepository;
 use App\Repository\StockItemRepository;
 use App\Service\Ai\RecipePlanService;
+use App\Service\Food\FoodTermMatcher;
+use App\Service\Food\SpiceLexicon;
+use App\Service\Food\SpiceRecognizer;
 use App\Service\Ai\Safety\DietaryGuard;
 use App\Service\Ai\Safety\ProductAllergenAssessor;
 use App\Service\Ai\Safety\RecipeSafetyFilter;
@@ -184,6 +187,7 @@ class RecipePlanServiceTest extends TestCase
             new ProductAllergenAssessor(),
             new FefoAllocator($stockItems, new UnitConverter()),
             $this->normalizer,
+            new SpiceRecognizer(new FoodTermMatcher($this->normalizer), $this->normalizer, new SpiceLexicon()),
         );
     }
 

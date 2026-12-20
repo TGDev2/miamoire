@@ -10,11 +10,13 @@ use App\Enum\Allergen;
 use App\Enum\RecipePlanStatus;
 use App\Enum\SafetyVerdict;
 use App\Enum\Unit;
+use App\Enum\UnitFamily;
 use App\Repository\HouseholdProductVariantRepository;
 use App\Service\Ai\Safety\DietaryGuard;
 use App\Service\Ai\Safety\DietaryViolation;
 use App\Service\Ai\Safety\ProductAllergenAssessor;
 use App\Service\Ai\Safety\RecipeSafetyFilter;
+use App\Service\Food\SpiceRecognizer;
 use App\Service\Stock\FefoAllocator;
 use App\Service\TextNormalizer;
 
@@ -42,6 +44,7 @@ final class RecipePlanService
         private readonly ProductAllergenAssessor $assessor,
         private readonly FefoAllocator $allocator,
         private readonly TextNormalizer $normalizer,
+        private readonly SpiceRecognizer $spiceRecognizer,
     ) {
     }
 
@@ -90,10 +93,18 @@ final class RecipePlanService
 
         // Stock : en lecture seule, sans verrou — un dry-run qui ne fige rien.
         $shortKeys = [];
+        $spiceKeys = [];
         foreach ($this->consumptionEntries($recipe) as $consumption) {
             $key = $consumption['key'];
             if (!isset($resolved[$key]) || isset($shortKeys[$key])) {
                 continue; // déjà signalé en réassociation, ou déjà en manque.
+            }
+
+            // Une épice ne fait jamais acheter tant que le pot n'est pas vide :
+            // la confirmation la plafonnera à ce qui reste.
+            if ($this->isSpice($resolved[$key])) {
+                $spiceKeys[$key] = $resolved[$key];
+                continue;
             }
 
             $stockPlan = $this->allocator->plan($resolved[$key], $consumption['quantity'], $consumption['unit']);
@@ -110,7 +121,70 @@ final class RecipePlanService
             }
         }
 
+        foreach ($this->spiceEntries($household, $recipe, $resolved) as $key => $variant) {
+            $spiceKeys[$key] ??= $variant;
+        }
+
+        foreach ($spiceKeys as $key => $variant) {
+            $line = $this->emptySpiceLine($key, $variant);
+            if (null !== $line) {
+                $lines[] = $line;
+            }
+        }
+
         return $this->summarize($lines, $lexicalViolation, $strictAllergens);
+    }
+
+    /**
+     * Les épices du foyer que nomme `spices` : une clé vide ou qui ne désigne
+     * pas une épice est ignorée, la recette se fait sans.
+     *
+     * @param array<string, mixed>                   $recipe
+     * @param array<string, HouseholdProductVariant> $resolved
+     *
+     * @return array<string, HouseholdProductVariant>
+     */
+    private function spiceEntries(Household $household, array $recipe, array $resolved): array
+    {
+        $spices = [];
+
+        foreach (is_array($recipe['spices'] ?? null) ? $recipe['spices'] : [] as $entry) {
+            $key = is_array($entry) && is_string($entry['key'] ?? null) ? trim($entry['key']) : '';
+            if ('' === $key || isset($spices[$key])) {
+                continue;
+            }
+
+            $variant = $resolved[$key] ?? $this->variants->findOneBySlug($household, $key);
+            if (null !== $variant && $this->isSpice($variant)) {
+                $spices[$key] = $variant;
+            }
+        }
+
+        return $spices;
+    }
+
+    private function isSpice(HouseholdProductVariant $variant): bool
+    {
+        return UnitFamily::Serving !== $variant->getUnitFamily()
+            && null !== $this->spiceRecognizer->recognizeVariant($variant);
+    }
+
+    /**
+     * Une épice vide ou sans lot est signalée, sans changer le statut à elle seule :
+     * la ligne garde le statut « prête ».
+     */
+    private function emptySpiceLine(string $key, HouseholdProductVariant $variant): ?RecipePlanLine
+    {
+        if ($this->allocator->availableQuantity($variant, $variant->getUnitFamily()->baseUnit()) > 0.0001) {
+            return null;
+        }
+
+        $label = $variant->getCulinaryLabel();
+
+        return new RecipePlanLine($key, $label, RecipePlanStatus::Ready, sprintf(
+            '« %s » : le pot est vide. La recette se fait sans, ou avec une autre épice.',
+            $label,
+        ));
     }
 
     /** @param list<Allergen> $strictAllergens */
