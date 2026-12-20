@@ -200,3 +200,19 @@ export function spiceSection(
     };
   });
 }
+
+/** Ce qu'une ligne de confirmation dit à l'utilisateur : le niveau du pot pour une épice, la quantité sinon. */
+export function confirmationLineText(line: {
+  label: string;
+  applied: number;
+  unit: string;
+  quantityWasEstimated: boolean;
+  spiceLevelAfter?: string;
+}): string {
+  const gauge = levelGauge(line.spiceLevelAfter);
+  if (gauge !== null) {
+    return `${line.label} : niveau ${gauge.label.toLowerCase()}`;
+  }
+
+  return `${line.label} : ${line.applied} ${line.unit}${line.quantityWasEstimated ? ' (quantité estimée, à vérifier)' : ''}`;
+}
