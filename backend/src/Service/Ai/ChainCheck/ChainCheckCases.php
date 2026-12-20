@@ -34,8 +34,20 @@ final class ChainCheckCases
     {
         $today = new \DateTimeImmutable('today');
         $lines = [];
+        $shelf = [];
 
         foreach ($this->stockItems() as $item) {
+            // A spice of the file goes on the shelf, as `prepare()` would put it.
+            if (isset($item['spice'])) {
+                $shelf[] = [
+                    'key' => $item['key'],
+                    'ingredient' => $item['label'],
+                    'level' => $item['spice']['level'],
+                    'lastUsedDaysAgo' => $item['spice']['lastUsedDaysAgo'],
+                ];
+                continue;
+            }
+
             $days = $item['expiresInDays'];
             $expiresSoon = null !== $days && $days <= 3;
             $useBy = null !== $days ? $today->modify(sprintf('+%d days', $days)) : null;
@@ -61,7 +73,7 @@ final class ChainCheckCases
             );
         }
 
-        $request = $this->recipes->requestForStock($lines, new RecipeRequest());
+        $request = $this->recipes->requestForStock($lines, new RecipeRequest(), $shelf);
 
         return new ChainCheckCase($request['systemPrompt'], $request['userPayload'], RecipeSchema::definition(), []);
     }
@@ -91,7 +103,7 @@ final class ChainCheckCases
             throw new \RuntimeException(sprintf('Fichier d\'essai invalide, attendu {"items": [...]} : %s.', $this->path('recipe-stock.json')));
         }
 
-        /** @var list<array{key: string, label: string, name: string, quantity: int|float, unit: string, expiresInDays: ?int, perishable: bool}> */
+        /** @var list<array{key: string, label: string, name: string, quantity: int|float, unit: string, expiresInDays: ?int, perishable: bool, spice?: array{level: string, lastUsedDaysAgo: ?int}}> */
         return array_values($decoded['items']);
     }
 

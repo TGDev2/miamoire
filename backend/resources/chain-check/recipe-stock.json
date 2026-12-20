@@ -9,6 +9,9 @@
     { "key": "pois-chiches", "label": "Pois chiches (en conserve)", "name": "Pois chiches", "quantity": 400, "unit": "g", "expiresInDays": null, "perishable": false },
     { "key": "yaourt-nature", "label": "Yaourts nature", "name": "Yaourts nature", "quantity": 4, "unit": "piece", "expiresInDays": 9, "perishable": true },
     { "key": "pomme-de-terre", "label": "Pommes de terre", "name": "Pommes de terre", "quantity": 1.5, "unit": "kg", "expiresInDays": 20, "perishable": false },
-    { "key": "gruyere-rape", "label": "Gruyère râpé", "name": "Gruyère râpé", "quantity": 200, "unit": "g", "expiresInDays": 15, "perishable": true }
+    { "key": "gruyere-rape", "label": "Gruyère râpé", "name": "Gruyère râpé", "quantity": 200, "unit": "g", "expiresInDays": 15, "perishable": true },
+    { "key": "cumin-moulu", "label": "Cumin moulu", "name": "Cumin moulu", "quantity": 20, "unit": "g", "expiresInDays": null, "perishable": false, "spice": { "level": "Moitié", "lastUsedDaysAgo": 12 } },
+    { "key": "paprika-fume", "label": "Paprika fumé", "name": "Paprika fumé", "quantity": 75, "unit": "g", "expiresInDays": null, "perishable": false, "spice": { "level": "Plein", "lastUsedDaysAgo": null } },
+    { "key": "herbes-de-provence", "label": "Herbes de Provence", "name": "Herbes de Provence", "quantity": 8, "unit": "g", "expiresInDays": null, "perishable": false, "spice": { "level": "Un quart", "lastUsedDaysAgo": 41 } }
   ]
 }

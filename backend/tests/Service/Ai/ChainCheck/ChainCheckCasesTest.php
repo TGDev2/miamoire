@@ -243,11 +243,17 @@ class ChainCheckCasesTest extends KernelTestCase
         $payload = json_decode($case->userPayload, true, 512, \JSON_THROW_ON_ERROR);
         self::assertIsArray($payload);
         self::assertTrue(array_is_list($payload['inventory']));
-        self::assertCount(count($items), $payload['inventory']);
+        self::assertTrue(array_is_list($payload['spiceShelf']));
+
+        // Each key of the file once: a spice on the shelf, any other food in the inventory.
+        $spices = array_values(array_filter($items, static fn (array $item): bool => isset($item['spice'])));
+        self::assertGreaterThanOrEqual(2, count($spices), 'The chain check must exercise the spice shelf.');
         self::assertSame(
-            array_column($items, 'key'),
+            array_column(array_values(array_filter($items, static fn (array $item): bool => !isset($item['spice']))), 'key'),
             array_column($payload['inventory'], 'key'),
         );
+        self::assertSame(array_column($spices, 'key'), array_column($payload['spiceShelf'], 'key'));
+        self::assertContains(null, array_column($payload['spiceShelf'], 'lastUsedDaysAgo'), 'One spice of the file was never used.');
     }
 
     public function testRecipeCaseIsWhatRequestForStockProducesForADefaultRequest(): void
@@ -259,10 +265,10 @@ class ChainCheckCasesTest extends KernelTestCase
         // La consigne ne dépend pas de l'inventaire (aucun aliment imposé).
         self::assertSame($reference['systemPrompt'], $case->systemPrompt);
 
-        // Le message : tout sauf la liste inventory est celui de la requête par défaut.
+        // Le message : tout sauf le stock (inventory et spiceShelf) est celui de la requête par défaut.
         $actual = json_decode($case->userPayload, true, 512, \JSON_THROW_ON_ERROR);
         $expected = json_decode($reference['userPayload'], true, 512, \JSON_THROW_ON_ERROR);
-        unset($actual['inventory'], $expected['inventory']);
+        unset($actual['inventory'], $expected['inventory'], $actual['spiceShelf'], $expected['spiceShelf']);
         self::assertSame($expected, $actual);
         self::assertSame(
             json_encode(json_decode($case->userPayload, true), \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_UNICODE),
