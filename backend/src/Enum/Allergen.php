@@ -354,20 +354,55 @@ enum Allergen: string
     }
 
     /**
-     * L'allergène désigné par un texte libre, s'il en désigne un.
+     * Every family named by one element of a typed exclusion.
      *
-     * « allergie aux cacahuètes » comme « cacahuètes » activent la famille arachide.
+     * A family counts only if its name remains once its own exceptions are
+     * removed: « lait de soja » names soy, not milk. A precise name does not
+     * widen the exclusion either: « viande de porc » names pork, not all meat.
+     *
+     * When nothing remains, the first family found is kept: « noix de coco »
+     * has always excluded tree nuts, and an exclusion in place never loosens.
+     *
+     * @param string $food normalised text
+     *
+     * @return list<self>
      */
-    public static function fromExclusionText(string $normalized): ?self
+    public static function namedIn(string $food): array
     {
-        foreach (self::cases() as $allergen) {
-            foreach ($allergen->aliases() as $alias) {
-                if (1 === preg_match('/\b'.preg_quote($alias, '/').'\b/', $normalized)) {
-                    return $allergen;
-                }
+        $found = array_values(array_filter(
+            self::cases(),
+            static fn (self $family): bool => $family->isNamedIn($food),
+        ));
+
+        $named = array_values(array_filter(
+            $found,
+            static fn (self $family): bool => $family->isNamedIn($family->withoutExceptions($food)),
+        ));
+
+        if (in_array(self::Pork, $named, true)) {
+            $named = array_values(array_filter($named, static fn (self $family): bool => self::Meat !== $family));
+        }
+
+        return [] !== $named ? $named : array_slice($found, 0, 1);
+    }
+
+    private function isNamedIn(string $food): bool
+    {
+        foreach ($this->aliases() as $alias) {
+            if (1 === preg_match('/\b'.preg_quote($alias, '/').'\b/', $food)) {
+                return true;
             }
         }
 
-        return null;
+        return false;
+    }
+
+    private function withoutExceptions(string $food): string
+    {
+        foreach ($this->exceptions() as $phrase) {
+            $food = preg_replace('/\b'.preg_quote($phrase, '/').'\b/', ' ', $food) ?? $food;
+        }
+
+        return $food;
     }
 }

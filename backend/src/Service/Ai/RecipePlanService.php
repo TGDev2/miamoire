@@ -13,6 +13,7 @@ use App\Enum\Unit;
 use App\Repository\HouseholdProductVariantRepository;
 use App\Service\Ai\Safety\DietaryGuard;
 use App\Service\Ai\Safety\DietaryViolation;
+use App\Service\Ai\Safety\ExclusionText;
 use App\Service\Ai\Safety\ProductAllergenAssessor;
 use App\Service\Ai\Safety\RecipeSafetyFilter;
 use App\Service\Food\SpiceAdvisor;
@@ -317,10 +318,12 @@ final class RecipePlanService
         $byValue = [];
 
         foreach ($strictLabels as $label) {
-            $allergen = Allergen::fromExclusionText($this->normalizer->toWords($label));
-
-            if (null !== $allergen && [] !== $allergen->offTags()) {
-                $byValue[$allergen->value] = $allergen;
+            foreach (ExclusionText::parse($label, $this->normalizer) as $element) {
+                foreach ($element->families as $allergen) {
+                    if ([] !== $allergen->offTags()) {
+                        $byValue[$allergen->value] = $allergen;
+                    }
+                }
             }
         }
 

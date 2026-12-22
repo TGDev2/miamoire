@@ -665,6 +665,21 @@ lactose n'est qu'un composant du lait. Un « sans » suivi d'un simple membre re
 seulement la mention niée : « brownie sans beurre » ne cite pas de beurre. Le foyer qui
 a lui-même saisi « lactose » accepte en revanche le lait sans lactose.
 
+Une exclusion saisie à la main agit **en entier**. Elle est découpée (« et », « ou »,
+virgule, point-virgule, « / », « + », « & »), les mots d'introduction (« allergie aux »,
+« sans ») sont ignorés, et chaque famille nommée s'applique : « poisson et crustacés »
+exclut les deux, pour les recettes comme pour les fiches produit. Un nom précis n'ajoute
+pas une famille qu'il ne vise pas : « lait de soja » exclut le soja, pas le lait.
+
+L'aliment tapé reste exclu même s'il est une exception de la famille : la ligne « noix de
+coco » du tableau vaut pour l'exclusion « fruits à coque » ; le foyer qui saisit « noix de
+coco » exclut la noix de coco, et les fruits à coque avec elle.
+
+Un terme que le dictionnaire ne connaît pas est cherché sans synonyme, mais le pluriel est
+toléré dans les deux sens pour un mot de plus de quatre lettres : « fraises » trouve
+« coulis de fraise », et « fraise » trouve « tarte aux fraises ». Un mot réservé à sa forme
+exacte la garde : « moules » ne trouve pas « moule à gâteau ».
+
 Le faux négatif met quelqu'un en danger ; le faux positif rend le contrôle
 inutilisable, donc pousse à le désactiver — ce qui revient au premier cas.
 

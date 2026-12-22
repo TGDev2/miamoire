@@ -436,7 +436,7 @@ export default function ProfileScreen() {
           value={exclusion}
           onChangeText={setExclusion}
           placeholder="brocoli, coriandre…"
-          hint="Un terme libre est cherché tel quel, en allergie stricte par défaut. Ajustez son type ensuite."
+          hint="Un terme libre est cherché au singulier comme au pluriel, sans synonyme, en allergie stricte par défaut. Ajustez son type ensuite."
           returnKeyType="done"
           onSubmitEditing={() => {
             if (!exclusion.trim()) return;
