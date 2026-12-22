@@ -639,6 +639,10 @@ dans une recette, on y lit « beurre de cacahuète » ou « satay ». `App\Enum\
 fait cette traduction pour les 14 allergènes réglementaires et quelques régimes, et
 c'est elle qui fait tout le travail.
 
+Le nom de la famille est cherché lui aussi : « fruits de mer », lu dans une recette, est
+trouvé par l'exclusion crustacés comme par l'exclusion mollusques. Un mot qui nomme un
+régime n'est pas un aliment : « végétarien » n'est pas de la viande.
+
 Deux pièges symétriques, tous deux couverts par des contre-exemples testés un par un :
 
 | Le contrôle doit trouver | Le contrôle ne doit PAS trouver |
@@ -652,6 +656,8 @@ Deux pièges symétriques, tous deux couverts par des contre-exemples testés un
 | « lait **sans** lactose » → lait | « riz **au lieu de** pâtes » → poisson |
 | « jambon **sans** couenne » → porc | « œuf **à la coque** » → mollusque |
 | « brie », « penne » → lait, gluten | « nouilles de riz » → gluten |
+| « brandade de morue » → poisson | « gratin végétarien » → viande |
+| « risotto aux fruits de mer » → crustacé, mollusque | « salami de dinde » → porc |
 
 « sans X » n'excuse le mot qui précède que si X nomme **toute la famille** :
 « pain sans gluten » est accepté, mais « lait sans lactose » reste du lait, car le

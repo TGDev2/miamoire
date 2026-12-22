@@ -81,19 +81,19 @@ enum Allergen: string
     {
         return match ($this) {
             self::Gluten => ['gluten', 'ble', 'froment'],
-            self::Crustacean => ['crustace', 'crustaces', 'fruits de mer'],
+            self::Crustacean => ['crustace', 'crustaces', 'fruits de mer', 'fruit de mer'],
             self::Egg => ['oeuf', 'oeufs'],
             self::Fish => ['poisson', 'poissons'],
             self::Peanut => ['arachide', 'arachides', 'cacahuete', 'cacahuetes', 'cacahouete'],
             self::Soy => ['soja', 'soya'],
-            self::Milk => ['lait', 'lactose', 'laitier', 'laitiers', 'laitage', 'produits laitiers'],
+            self::Milk => ['lait', 'lactose', 'laitier', 'laitiers', 'laitage', 'produits laitiers', 'produit laitier'],
             self::TreeNut => ['fruits a coque', 'fruit a coque', 'noix', 'oleagineux'],
             self::Celery => ['celeri'],
             self::Mustard => ['moutarde'],
             self::Sesame => ['sesame'],
             self::Sulphite => ['sulfite', 'sulfites', 'anhydride sulfureux'],
             self::Lupin => ['lupin'],
-            self::Mollusc => ['mollusque', 'mollusques'],
+            self::Mollusc => ['mollusque', 'mollusques', 'fruits de mer', 'fruit de mer'],
             self::Pork => ['porc', 'cochon'],
             self::Meat => ['viande', 'vegetarien', 'vegetarienne'],
             self::Alcohol => ['alcool'],
@@ -121,6 +121,23 @@ enum Allergen: string
     }
 
     /**
+     * The names of the whole family, searched in a recipe like its terms.
+     *
+     * « vegetarien » is an alias of the meat family, but it names a diet, not a
+     * food: a « gratin végétarien » holds no meat.
+     *
+     * @return list<string> normalised terms
+     */
+    public function familyNames(): array
+    {
+        return array_values(array_diff(
+            $this->aliases(),
+            $this->componentAliases(),
+            ['vegetarien', 'vegetarienne'],
+        ));
+    }
+
+    /**
      * Termes cherchés dans les recettes, tolérants au pluriel.
      *
      * @return list<string>
@@ -140,13 +157,15 @@ enum Allergen: string
             ],
             self::Crustacean => [
                 'crustace', 'crevette', 'gamba', 'langoustine', 'langouste', 'homard',
-                'crabe', 'tourteau', 'ecrevisse', 'araignee de mer',
+                'crabe', 'tourteau', 'ecrevisse', 'araignee de mer', 'scampi',
             ],
             self::Egg => ['oeuf', 'meringue', 'mayonnaise', 'omelette', 'blanc en neige', 'jaune d oeuf'],
             self::Fish => [
                 'poisson', 'saumon', 'thon', 'cabillaud', 'colin', 'merlu', 'lieu',
                 'sardine', 'anchois', 'truite', 'maquereau', 'hareng', 'dorade',
                 'sole', 'bar', 'surimi', 'nuoc mam', 'anguille', 'espadon', 'raie',
+                'eglefin', 'merlan', 'lotte', 'morue', 'fletan', 'limande', 'turbot',
+                'rouget', 'haddock', 'tilapia',
             ],
             self::Peanut => [
                 'arachide', 'cacahuete', 'cacahouete', 'satay', 'sate',
@@ -172,23 +191,29 @@ enum Allergen: string
             // Les mélanges d'épices qui contiennent le plus souvent ces graines
             // (voir aussi les `allergens` de SpiceLexicon).
             self::Mustard => ['moutarde', 'curry', 'colombo', 'panch phoron', 'panch phoran'],
-            self::Sesame => ['sesame', 'tahin', 'tahini', 'gomasio', 'gomashio', 'zaatar', 'za atar', 'zahtar', 'dukkah', 'dukka'],
+            self::Sesame => [
+                'sesame', 'tahin', 'tahini', 'gomasio', 'gomashio', 'zaatar', 'za atar', 'zahtar', 'dukkah', 'dukka',
+                // Hummus is made with tahini.
+                'houmous', 'hoummous', 'hummus',
+            ],
             self::Sulphite => ['sulfite', 'anhydride sulfureux', 'e220', 'e221', 'e222', 'e223', 'e224'],
             self::Lupin => ['lupin'],
             self::Mollusc => [
                 'huitre', 'calamar', 'calmar', 'encornet', 'poulpe', 'seiche',
                 'escargot', 'saint jacques', 'bulot', 'palourde', 'coque', 'bigorneau',
+                'petoncle', 'chipiron',
             ],
             self::Pork => [
                 'porc', 'jambon', 'lardon', 'bacon', 'saucisson', 'chorizo', 'boudin',
                 'andouille', 'rillette', 'saindoux', 'couenne', 'pancetta', 'coppa',
-                'petit sale', 'poitrine fumee',
+                'petit sale', 'poitrine fumee', 'salami', 'mortadelle', 'prosciutto',
             ],
             self::Meat => [
                 'viande', 'boeuf', 'veau', 'agneau', 'mouton', 'porc', 'poulet',
                 'dinde', 'canard', 'lapin', 'gibier', 'steak', 'escalope', 'gelatine',
                 'lardon', 'jambon', 'saucisse', 'merguez', 'bacon', 'volaille',
                 'bouillon de volaille', 'bouillon de boeuf', 'chair a saucisse',
+                'salami', 'mortadelle', 'prosciutto',
             ],
             self::Alcohol => [
                 'vin', 'biere', 'rhum', 'whisky', 'vodka', 'cognac', 'liqueur',
@@ -243,6 +268,8 @@ enum Allergen: string
                 'fromage vegetal', 'yaourt de soja', 'yaourt vegetal',
                 // Water kefir is fermented sugared water, not milk.
                 'kefir de fruit',
+                // « produit non laitier » denies the family without a « sans ».
+                'non laitier',
             ],
             self::TreeNut => [
                 // La noix de coco n'est pas un fruit à coque au sens réglementaire,
@@ -251,10 +278,13 @@ enum Allergen: string
                 'huile de coco', 'farine de coco',
             ],
             self::Alcohol => [
-                'vinaigre de vin', 'vinaigre de vin blanc', 'vinaigre de vin rouge',
+                'vinaigre de vin', 'vinaigre de vin blanc', 'vinaigre de vin rouge', 'vinaigre d alcool',
                 'biere sans alcool', 'vin sans alcool',
             ],
-            self::Pork => ['jambon de dinde', 'jambon de volaille', 'bacon de dinde'],
+            self::Pork => [
+                'jambon de dinde', 'jambon de volaille', 'bacon de dinde',
+                'salami de dinde', 'salami de volaille', 'mortadelle de dinde', 'mortadelle de volaille',
+            ],
             self::Meat => [
                 'steak de soja', 'steak vegetal', 'viande vegetale', 'viande hachee vegetale',
                 'bouillon de legumes', 'saucisse vegetale', 'lardon vegetal', 'gelatine vegetale',

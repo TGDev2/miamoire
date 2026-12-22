@@ -163,6 +163,7 @@ final class DietaryGuard
         $patterns = array_merge(
             array_map(fn (string $term) => $this->tolerantPattern($term), $allergen->terms()),
             array_map(fn (string $term) => $this->strictPattern($term), $allergen->strictTerms()),
+            array_map(fn (string $name) => $this->tolerantPattern($name), $allergen->familyNames()),
         );
 
         return [
@@ -170,20 +171,20 @@ final class DietaryGuard
             'patterns' => $patterns,
             'exceptions' => array_merge(
                 array_map(fn (string $phrase) => $this->tolerantPattern($phrase), $allergen->exceptions()),
-                array_map(fn (string $name) => $this->freeFromPattern($name), $this->familyNames($allergen, $exclusion)),
+                array_map(fn (string $name) => $this->freeFromPattern($name), $this->freeFromNames($allergen, $exclusion)),
                 array_map(fn (string $term) => $this->negatedMentionPattern($term), $terms),
             ),
         ];
     }
 
     /**
-     * The names that designate the whole family: its aliases minus those naming
-     * only a component, plus any alias the household wrote itself — whoever typed
+     * The names whose « sans » excuses the word before it: the aliases minus those
+     * naming only a component, plus any alias the household wrote itself — whoever typed
      * « lactose » accepts a « lait sans lactose ».
      *
      * @return list<string>
      */
-    private function familyNames(Allergen $allergen, string $exclusion): array
+    private function freeFromNames(Allergen $allergen, string $exclusion): array
     {
         $written = array_filter(
             $allergen->aliases(),
