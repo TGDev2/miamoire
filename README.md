@@ -358,7 +358,8 @@ Trois règles (`SpiceConsumptionPlanner`) :
 - **une épice ne bloque jamais tant que le pot n'est pas vide** : quand la dose
   dépasse ce qui reste (lu sous verrou), elle est plafonnée au reste ; vide ou sans
   lot, elle donne une ligne à zéro. Le tout ou rien ne vaut que pour les autres
-  aliments ;
+  aliments. Cette règle parle de la quantité, pas des exclusions : un pot que les
+  exclusions du foyer refusent bloque la confirmation, plein ou vide ;
 - **la même règle pour une ligne de `stockConsumptionProposal` qui vise une épice**
   (recette v1, ancienne application) ;
 - **une épice n'est jamais déduite deux fois** : présente dans `spices` et dans la
@@ -369,7 +370,8 @@ l'ancienne application lit), un `shortfall` toujours nul et `spiceLevelAfter`, l
 niveau du pot après coup. Les doses entrent dans l'empreinte de la clé d'opération :
 la même clé rejouée avec un autre document est refusée. Le plan de préparation suit
 la même règle : une épice entamée ne met pas la recette « à acheter », une épice vide
-est signalée sans changer le statut.
+est signalée sans changer le statut. Là encore, il s'agit de la quantité : les exclusions
+jugent un pot vide comme un pot plein.
 
 Sur le téléphone, un pot d'épice se lit à son **niveau** (jauge de cinq segments, « Niveau :
 Moitié »), jamais en grammes ; la fiche propose cinq puces pour le réajuster d'un appui, et la
@@ -632,7 +634,11 @@ pot et les conseils d'épices (`spiceShelf`, `spiceAdvice`) viennent du code : u
 substitut proposé n'est jamais une épice que les exclusions du foyer écartent.
 
 Un troisième contrôle a lieu **à la confirmation** : une proposition ancienne, reçue
-avant qu'une allergie ne soit déclarée, ne peut pas déduire un aliment exclu.
+avant qu'une allergie ne soit déclarée, ne peut pas déduire un aliment exclu. Le pot
+d'une épice y est contrôlé par sa clé, comme tout autre aliment : sa fiche (allergie stricte) et
+son vrai libellé, pas seulement le nom que la recette lui donne. En allergie stricte, un
+pot saisi à la main, de composition inconnue, donne donc « sécurité non vérifiable » et
+bloque la confirmation. Une clé qui ne désigne aucune épice du foyer reste ignorée.
 
 Un allergène ne se nomme presque jamais par son nom — personne n'écrit « arachide »
 dans une recette, on y lit « beurre de cacahuète » ou « satay ». `App\Enum\Allergen`
