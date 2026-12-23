@@ -26,7 +26,7 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  * retombe sur `GEMINI_MODEL` ; un niveau vide n'envoie rien, le modèle garde
  * alors son réglage par défaut.
  */
-class GeminiRecipeGenerator implements RecipeGeneratorInterface
+class GeminiRecipeGenerator implements TimeBoundGenerator
 {
     private const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 
@@ -37,6 +37,9 @@ class GeminiRecipeGenerator implements RecipeGeneratorInterface
     private ?string $thinkingLevel = null;
 
     private bool $thinkingLevelRefused = false;
+
+    /** Null: the duration of the settings. */
+    private ?float $attemptSeconds = null;
 
     /** Le délai d'une tentative, partagé par ses requêtes (la rejouée comprise). */
     private readonly ModelTimeBudget $timeBudget;
@@ -149,6 +152,19 @@ class GeminiRecipeGenerator implements RecipeGeneratorInterface
         return $this->thinkingLevelRefused;
     }
 
+    public function withAttemptSeconds(float $seconds): self
+    {
+        $clone = clone $this;
+        $clone->attemptSeconds = $seconds;
+
+        return $clone;
+    }
+
+    private function attemptSeconds(): float
+    {
+        return $this->attemptSeconds ?? $this->timeBudget->attemptSeconds();
+    }
+
     /** La même configuration, restreinte à un seul modèle, quelle que soit la tâche. */
     public function withModel(string $model): self
     {
@@ -165,6 +181,7 @@ class GeminiRecipeGenerator implements RecipeGeneratorInterface
             $this->clock,
         );
         $narrowed->thinkingLevel = $this->thinkingLevel;
+        $narrowed->attemptSeconds = $this->attemptSeconds;
 
         return $narrowed;
     }
@@ -174,7 +191,7 @@ class GeminiRecipeGenerator implements RecipeGeneratorInterface
         $this->thinkingLevelRefused = false;
         // Une seule échéance pour toute la tentative : la requête rejouée sans
         // niveau de réflexion n'a que le temps qui reste.
-        $deadline = $this->clock->now() + $this->timeBudget->attemptSeconds();
+        $deadline = $this->clock->now() + $this->attemptSeconds();
         $model = $this->models()[0];
 
         // A bare string stays a bare string; photos turn the input into parts,
@@ -329,9 +346,9 @@ class GeminiRecipeGenerator implements RecipeGeneratorInterface
         // Plus de temps : aucune requête ne part, c'est un délai dépassé.
         if ($left <= 1e-6) {
             throw new RecipeGeneratorUnavailableException(
-                'Le service de recettes est injoignable. Vérifiez votre connexion et réessayez.',
+                'Le service de recettes ne répond pas. Réessayez dans un instant.',
                 ModelFailure::Timeout,
-                sprintf('délai de la tentative écoulé (%s s)', $this->timeBudget->attemptSeconds()),
+                sprintf('délai de la tentative écoulé (%s s)', $this->attemptSeconds()),
             );
         }
 
@@ -358,7 +375,7 @@ class GeminiRecipeGenerator implements RecipeGeneratorInterface
             // Injoignable n'est pas refusé : un autre modèle, ou un autre
             // fournisseur, peut très bien répondre.
             throw new RecipeGeneratorUnavailableException(
-                'Le service de recettes est injoignable. Vérifiez votre connexion et réessayez.',
+                'Le service de recettes ne répond pas. Réessayez dans un instant.',
                 $exception instanceof TimeoutExceptionInterface ? ModelFailure::Timeout : ModelFailure::Unavailable,
                 mb_substr($exception->getMessage(), 0, 200),
                 $exception,

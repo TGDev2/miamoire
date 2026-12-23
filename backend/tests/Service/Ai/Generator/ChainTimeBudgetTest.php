@@ -39,11 +39,11 @@ final class ChainTimeBudgetTest extends KernelTestCase
 {
     private const SCHEMA = ['type' => 'object', 'properties' => ['recipes' => ['type' => 'array']]];
 
-    private const UNREACHABLE = 'Le service de recettes est injoignable. Vérifiez votre connexion et réessayez.';
+    private const UNREACHABLE = 'Le service de recettes ne répond pas. Réessayez dans un instant.';
 
     private const SATURATED = 'Gemini est momentanément indisponible (503).';
 
-    private const SAVED_RECIPES_HINT = 'Vos recettes enregistrées restent accessibles depuis l\'onglet Cuisiner.';
+    private const SAVED_RECIPES_HINT = 'Vos recettes enregistrées restent accessibles.';
 
     private const ONE_SKIPPED = 'Le temps de réponse est écoulé avant l\'option de secours suivante.';
 
@@ -327,6 +327,34 @@ final class ChainTimeBudgetTest extends KernelTestCase
 
         self::assertSame($rejection, $this->failureOf($chain));
         self::assertSame(0, $second->calls);
+    }
+
+    /** @return iterable<string, array{int, float}> */
+    public static function firstModels(): iterable
+    {
+        yield 'refuses at once' => [1, 89.0];
+        yield 'refuses after ten seconds' => [10, 80.0];
+        yield 'silent until its own limit' => [45, 45.0];
+    }
+
+    /** The last attempt gets the time the others did not use, never less than its own. */
+    #[DataProvider('firstModels')]
+    public function testTheLastAttemptGetsTheTimeLeft(int $spent, float $expected): void
+    {
+        $clock = $this->clock();
+        $budget = new ModelTimeBudget('45', '90');
+        $gemini = $this->gemini($this->byModel($clock, [
+            'gemini-a' => [$spent, [503, self::UNAVAILABLE]],
+            'gemini-b' => [0, [200, self::text('{"recipes":[]}')]],
+        ]), $budget, $clock);
+
+        $this->chain($budget, $clock, [$gemini->withModel('gemini-a'), $gemini->withModel('gemini-b')])
+            ->generate('sys', 'user', self::SCHEMA);
+
+        self::assertCount(2, $this->sent);
+        self::assertEqualsWithDelta(45.0, $this->sent[0]['max_duration'], 0.001, 'Someone comes after the first one.');
+        self::assertEqualsWithDelta($expected, $this->sent[1]['max_duration'], 0.001);
+        self::assertEqualsWithDelta($expected, $this->sent[1]['timeout'], 0.001);
     }
 
     /** @return iterable<string, array{string, string, int}> */

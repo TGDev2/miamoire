@@ -1024,7 +1024,9 @@ que se règle la production, sans reconstruire l'image.
 `MODEL_ATTEMPT_TIMEOUT` est le délai d'une tentative ; `MODEL_CHAIN_BUDGET` est le
 budget total d'une demande de recettes ou d'une lecture de ticket. Une tentative
 n'est lancée que si elle peut finir dans le budget restant : sinon la chaîne
-s'arrête sans l'essayer. Le 503 qui en résulte distingue le quota de la
+s'arrête sans l'essayer. La dernière tentative de la chaîne reçoit tout le temps
+qui reste (80 s quand la première a refusé en 10 s), jamais moins que son délai :
+personne ne passe après elle. Le 503 qui en résulte distingue le quota de la
 saturation par le message de la dernière tentative, ajoute « Le temps de réponse
 est écoulé avant l'option de secours suivante. » quand c'est le budget qui a
 arrêté la chaîne, et renvoie aux recettes enregistrées.
