@@ -88,7 +88,7 @@ export default function RecipeImportScreen() {
 
     try {
       const saved = await api.saveRecipe(imported.recipe);
-      notify('Recette enregistrée, visible par tout le foyer.', 'safe');
+      notify('Recette enregistrée, visible par tout le foyer.');
       // The id the server returned, not one read from state.
       router.replace(`/saved/${saved.id}`);
     } catch (cause) {

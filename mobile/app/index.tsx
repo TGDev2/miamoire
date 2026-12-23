@@ -36,7 +36,7 @@ export default function Entry() {
     );
   }
 
-  return <Redirect href={isReady ? '/(tabs)' : '/setup'} />;
+  return <Redirect href={isReady ? '/today' : '/setup'} />;
 }
 
 const styles = StyleSheet.create({

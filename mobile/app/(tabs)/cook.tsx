@@ -76,7 +76,7 @@ export default function CookScreen() {
   const [focused, setFocused] = useState(false);
 
   const { generation, elapsed, generate, cancelGeneration, acknowledgeGeneration } = useRecipes();
-  const { notify } = useFeedback();
+  const { notifyFailure } = useFeedback();
   const [exporting, setExporting] = useState(false);
 
   const { people, mealType, mealTemperature, maxMinutes, equipment, foodGroups, allowExtra } = settings;
@@ -196,7 +196,7 @@ export default function CookScreen() {
       const { prompt } = await api.recipePrompt(body);
       await Share.share({ message: prompt });
     } catch (cause) {
-      notify(cause instanceof Error ? cause.message : "L'export a échoué. Réessayez.", 'critical');
+      notifyFailure(cause instanceof Error ? cause.message : "L'export a échoué. Réessayez.");
     } finally {
       setExporting(false);
     }

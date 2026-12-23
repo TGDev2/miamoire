@@ -4,6 +4,7 @@ import {
   Archivo_600SemiBold,
   Archivo_700Bold,
 } from '@expo-google-fonts/archivo';
+import { Gabarito_500Medium, Gabarito_600SemiBold, Gabarito_800ExtraBold } from '@expo-google-fonts/gabarito';
 import {
   MartianMono_400Regular,
   MartianMono_500Medium,
@@ -18,8 +19,10 @@ import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { FeedbackProvider } from '../src/components/Feedback';
+import { face } from '../src/design/tokens';
 import { presentationFor, routeForNotification } from '../src/notifications/routing';
 import { useExpiryAlerts } from '../src/notifications/useExpiryAlerts';
+import { IdeasReady } from '../src/recipes/IdeasReady';
 import { RecipeProvider } from '../src/recipes/RecipeContext';
 import { SessionProvider, useSession } from '../src/session/SessionContext';
 import { ShoppingSessionProvider } from '../src/shopping/ShoppingSessionContext';
@@ -35,7 +38,7 @@ Notifications.setNotificationHandler({
 });
 
 export default function RootLayout() {
-  // Les deux familles portent toute l'identité de l'interface : rendre avant
+  // Les familles portent toute l'identité de l'interface : rendre avant
   // qu'elles soient prêtes ferait clignoter chaque écran de la police système
   // vers la sienne. On retient le rendu sur le givre, le temps du chargement —
   // il se compte en dizaines de millisecondes, les fichiers sont embarqués.
@@ -47,6 +50,9 @@ export default function RootLayout() {
     [font.mono]: MartianMono_400Regular,
     [font.monoMedium]: MartianMono_500Medium,
     [font.monoSemiBold]: MartianMono_600SemiBold,
+    [face.medium]: Gabarito_500Medium,
+    [face.semiBold]: Gabarito_600SemiBold,
+    [face.extraBold]: Gabarito_800ExtraBold,
   });
 
   // Une police introuvable ne doit pas bloquer l'application : on rend alors
@@ -66,6 +72,7 @@ export default function RootLayout() {
           <NotificationRouting />
           <TimerProvider>
           <RecipeProvider>
+            <IdeasReady />
             <ShoppingSessionProvider>
               <StatusBar style="dark" />
               <Stack
@@ -88,7 +95,6 @@ export default function RootLayout() {
                 <Stack.Screen name="meal-plan-entry/[id]" options={{ title: 'Repas planifié' }} />
                 <Stack.Screen name="shopping-review" options={{ title: 'Retour de courses' }} />
                 <Stack.Screen name="receipt" options={{ title: 'Ticket de caisse' }} />
-                <Stack.Screen name="shopping-list" options={{ title: 'Liste de courses' }} />
                 <Stack.Screen name="shopping-advisor" options={{ title: 'Avant les courses' }} />
                 <Stack.Screen name="shopping-check" options={{ title: 'Vérifier un produit', headerShown: false }} />
                 <Stack.Screen name="item/[id]" options={{ title: 'Fiche aliment' }} />

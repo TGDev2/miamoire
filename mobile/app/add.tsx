@@ -399,7 +399,7 @@ export default function AddScreen() {
       // existait, et l'on atterrissait à la racine des onglets.
       const added = product?.name ?? name.trim();
       haptics.success();
-      notify(`${added} ajouté au stock`, 'safe');
+      notify(`${added} ajouté au stock`);
 
       if (andAnother) resetForNext();
       else router.replace('/(tabs)');

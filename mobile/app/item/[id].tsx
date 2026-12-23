@@ -142,7 +142,7 @@ export default function StockItemScreen() {
 
       if (exception instanceof ApiError && exception.status === 409) {
         await load();
-        setError('Ce lot a été modifié entre-temps : vérifiez son état avant de recommencer.');
+        setError('Quelqu\'un du foyer vient de modifier cet aliment. Vérifiez, puis recommencez si besoin.');
       } else {
         setError(exception instanceof Error ? exception.message : 'Action impossible.');
       }
@@ -183,7 +183,7 @@ export default function StockItemScreen() {
   function archive() {
     void run('archive', async (operationKey) => {
       await api.archiveStockItem(id, operationKey, 'Archivé depuis la fiche');
-      notify('Lot archivé — retrouvable dans « Archives »', 'calm');
+      notify('Lot archivé — retrouvable dans « Archives »');
       router.back();
     });
   }
@@ -206,7 +206,7 @@ export default function StockItemScreen() {
             haptics.removed();
             void run('discard', async (operationKey) => {
               await api.discard(id, operationKey, 'Produit jeté');
-              notify('Produit jeté', 'critical');
+              notify('Produit jeté');
             });
           },
         },

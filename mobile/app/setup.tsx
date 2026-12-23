@@ -46,7 +46,7 @@ export default function SetupScreen() {
 
   // Dès qu'un foyer est ouvert et une personne choisie, on entre dans l'application.
   useEffect(() => {
-    if (household && member && !issuedKey) router.replace('/(tabs)');
+    if (household && member && !issuedKey) router.replace('/today');
   }, [household, member, issuedKey, router]);
 
   async function run(action: () => Promise<unknown>) {

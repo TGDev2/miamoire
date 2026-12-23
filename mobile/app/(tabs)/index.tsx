@@ -14,6 +14,7 @@ import {
 import { api, generateOperationKey } from '../../src/api/client';
 import { createOperationKeys } from '../../src/api/operationKeys';
 import type { Reference, StockItem } from '../../src/api/types';
+import { loadFailureText } from '../../src/api/loadFailure';
 import { useFeedback } from '../../src/components/Feedback';
 import { SpiceGauge } from '../../src/components/SpiceGauge';
 import { Horizon, matchesHorizon, type HorizonSelection } from '../../src/components/Horizon';
@@ -29,6 +30,9 @@ import {
   useTopInset,
 } from '../../src/components/ui';
 import { deadlineOf } from '../../src/deadline';
+import { RoundButton } from '../../src/design/controls';
+import { Breakdown } from '../../src/design/states';
+import { grounds } from '../../src/design/tokens';
 import * as haptics from '../../src/haptics';
 import { resyncExpiryAlerts } from '../../src/notifications/useExpiryAlerts';
 import {
@@ -102,6 +106,7 @@ export default function StockScreen() {
 
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadFailure, setLoadFailure] = useState<string | null>(null);
   /** Les lots dont le retrait est engagé mais pas encore parti : voir `commitWithUndo`. */
   const [pending, setPending] = useState<string[]>([]);
 
@@ -114,8 +119,9 @@ export default function StockScreen() {
       ]);
       setItems(stock.items);
       setReference(ref);
+      setLoadFailure(null);
     } catch (exception) {
-      setError(exception instanceof Error ? exception.message : 'Chargement impossible.');
+      setLoadFailure(loadFailureText(exception));
       // Sans cela, un échec réseau laissait `items` à vide, donc l'écran
       // annonçait « Votre stock est vide » — la seule lecture qui décourage.
       setItems(null);
@@ -182,7 +188,6 @@ export default function StockScreen() {
 
     commitWithUndo({
       message: `${item.variant.culinaryLabel} — 1 ${unitTaken(item)} en moins`,
-      tone: thermalFor(deadlineOf(item).days, deadlineOf(item).basis),
       commit: async () => {
         try {
           await api.consume(item.id, { mode: 'package' }, keys.keyFor(item.id));
@@ -204,6 +209,21 @@ export default function StockScreen() {
         setError(message);
       },
     });
+  }
+
+  if (null === items && null !== loadFailure) {
+    return (
+      <View style={[styles.flex, topInset, styles.breakdown]}>
+        <Breakdown
+          title="Impossible d'ouvrir vos placards"
+          message={loadFailure}
+          onRetry={() => {
+            setLoadFailure(null);
+            void load();
+          }}
+        />
+      </View>
+    );
   }
 
   return (
@@ -238,6 +258,17 @@ export default function StockScreen() {
                 loading: null === items,
               })}
               title={archived ? 'Archives' : 'Mon stock'}
+              action={
+                <View style={styles.headerActions}>
+                  <RoundButton
+                    picto="pencil"
+                    label="Ajouter un aliment à la main"
+                    size={48}
+                    onPress={() => router.push('/add')}
+                  />
+                  <RoundButton picto="home" label="Mon foyer" size={48} onPress={() => router.push('/profile')} />
+                </View>
+              }
             />
 
             <ErrorBanner message={error} />
@@ -365,15 +396,6 @@ export default function StockScreen() {
           />
         )}
       />
-
-      <Pressable
-        style={({ pressed }) => [styles.add, pressed && styles.addPressed]}
-        onPress={() => router.push('/add')}
-        accessibilityRole="button"
-        accessibilityLabel="Ajouter un aliment au stock"
-      >
-        <Icon name="plus" size={26} color={colors.onInk} />
-      </Pressable>
     </View>
   );
 }
@@ -526,7 +548,9 @@ const StockRow = React.memo(function StockRow({
 
 const styles = StyleSheet.create({
   flex: { flex: 1, backgroundColor: colors.ground },
-  list: { paddingHorizontal: spacing.xl, paddingBottom: 112 },
+  breakdown: { backgroundColor: grounds.coral.base },
+  headerActions: { flexDirection: 'row', gap: spacing.sm },
+  list: { paddingHorizontal: spacing.xl, paddingBottom: spacing.xxl },
 
   search: {
     flexDirection: 'row',
@@ -577,17 +601,4 @@ const styles = StyleSheet.create({
   },
   takePressed: { backgroundColor: colors.surfaceSunk },
   takeLabel: { fontFamily: font.monoSemiBold, fontSize: 14, lineHeight: 18, color: colors.ink },
-
-  add: {
-    position: 'absolute',
-    right: spacing.xl,
-    bottom: spacing.xl,
-    width: 56,
-    height: 56,
-    borderRadius: radius.lg,
-    backgroundColor: colors.ink,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  addPressed: { backgroundColor: colors.inkPressed },
 });

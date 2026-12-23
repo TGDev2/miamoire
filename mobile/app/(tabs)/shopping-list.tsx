@@ -2,8 +2,9 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { api } from '../src/api/client';
-import type { Reference, ShoppingListItem, Unit } from '../src/api/types';
+import { api } from '../../src/api/client';
+import { loadFailureText } from '../../src/api/loadFailure';
+import type { Reference, ShoppingListItem, Unit } from '../../src/api/types';
 import {
   Button,
   Chip,
@@ -13,10 +14,14 @@ import {
   Icon,
   IconButton,
   Loader,
+  ScreenHeader,
   SectionTitle,
-} from '../src/components/ui';
-import { useShoppingSession } from '../src/shopping/ShoppingSessionContext';
-import { colors, font, spacing, text } from '../src/theme';
+  useTopInset,
+} from '../../src/components/ui';
+import { Breakdown } from '../../src/design/states';
+import { grounds } from '../../src/design/tokens';
+import { useShoppingSession } from '../../src/shopping/ShoppingSessionContext';
+import { colors, font, spacing, text } from '../../src/theme';
 
 /**
  * La liste de courses du foyer : pas un container séparé, une seule liste par
@@ -25,10 +30,12 @@ import { colors, font, spacing, text } from '../src/theme';
  */
 export default function ShoppingListScreen() {
   const router = useRouter();
+  const topInset = useTopInset();
   const { addListLines } = useShoppingSession();
   const [reference, setReference] = useState<Reference | null>(null);
   const [items, setItems] = useState<ShoppingListItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadFailure, setLoadFailure] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const [label, setLabel] = useState('');
@@ -40,8 +47,9 @@ export default function ShoppingListScreen() {
     try {
       const response = await api.shoppingList();
       setItems(response.items);
+      setLoadFailure(null);
     } catch (exception) {
-      setError(exception instanceof Error ? exception.message : 'Chargement impossible.');
+      setLoadFailure(loadFailureText(exception));
     }
   }, []);
 
@@ -109,7 +117,21 @@ export default function ShoppingListScreen() {
   }
 
   if (null === items) {
-    return <Loader label="Chargement de la liste" />;
+    if (null === loadFailure) return <Loader label="Chargement de la liste" />;
+
+    return (
+      <View style={[styles.flex, topInset, styles.breakdown]}>
+        <Breakdown
+          ground="lilac"
+          title="Impossible d'ouvrir votre liste"
+          message={loadFailure}
+          onRetry={() => {
+            setLoadFailure(null);
+            void load();
+          }}
+        />
+      </View>
+    );
   }
 
   const toBuy = items.filter((item) => !item.checked);
@@ -122,8 +144,10 @@ export default function ShoppingListScreen() {
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-      <ErrorBanner message={error} />
+    <ScrollView style={topInset} contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      <ScreenHeader eyebrow={`${toBuy.length} à acheter`} title="Courses" />
+
+      <ErrorBanner message={error ?? loadFailure} />
 
       <Button
         label="Vérifier avant d'acheter"
@@ -250,6 +274,7 @@ function ListRow({
 const styles = StyleSheet.create({
   container: { padding: spacing.xl, paddingBottom: spacing.xxl * 2 },
   flex: { flex: 1 },
+  breakdown: { backgroundColor: grounds.lilac.base },
   advisorButton: { marginBottom: spacing.sm },
   returnButton: { marginTop: spacing.md },
   chips: { flexDirection: 'row', flexWrap: 'wrap' },

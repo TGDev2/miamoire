@@ -321,7 +321,6 @@ export default function ShoppingReviewScreen() {
     // prevents the request rather than undoing it. See `Feedback.tsx`.
     commitWithUndo({
       message: `Retour de courses — ${count} produit${plural} à ranger`,
-      tone: 'safe',
       commit: async () => {
         try {
           // A replay (`replayed: true`) is the same success: nothing is written twice.
@@ -337,7 +336,7 @@ export default function ShoppingReviewScreen() {
         completeReturn(ids);
         setSending([]);
         haptics.success();
-        notify(`${count} produit${plural} rangé${plural}`, 'safe');
+        notify(`${count} produit${plural} rangé${plural}`);
         if (mounted.current) router.replace('/(tabs)');
       },
       onUndo: () => setSending([]),

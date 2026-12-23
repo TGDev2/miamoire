@@ -16,6 +16,8 @@ import {
 } from 'react-native';
 
 import type { EffectiveUseByBasis } from '../api/types';
+import { Notice } from '../design/layout';
+import { Waiting } from '../design/states';
 import {
   colors,
   deadlineSentence,
@@ -618,15 +620,8 @@ export function ErrorBanner({ message }: { message: string | null }) {
   if (!message) return null;
 
   return (
-    <View
-      style={styles.errorBanner}
-      accessible
-      accessibilityRole="alert"
-      accessibilityLiveRegion="assertive"
-      accessibilityLabel={`Erreur : ${message}`}
-    >
-      <Icon name="alert-outline" size={18} color={thermal.critical.line} />
-      <Text style={styles.errorText}>{message}</Text>
+    <View style={styles.errorBanner}>
+      <Notice>{message}</Notice>
     </View>
   );
 }
@@ -683,18 +678,9 @@ export function Skeleton({ count = 4 }: { count?: number }) {
   );
 }
 
+/** Every wait of the application goes through here, redrawn screen or not. */
 export function Loader({ label }: { label?: string }) {
-  return (
-    <View
-      style={styles.loader}
-      accessible
-      accessibilityRole="progressbar"
-      accessibilityLabel={label ?? 'Chargement en cours'}
-    >
-      <ActivityIndicator color={colors.ink} />
-      {label ? <Text style={[text.label, styles.loaderLabel]}>{label}</Text> : null}
-    </View>
-  );
+  return <Waiting label={label} />;
 }
 
 const buttonVariants: Record<
@@ -879,16 +865,7 @@ const styles = StyleSheet.create({
     minHeight: 56,
   },
 
-  errorBanner: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
-    backgroundColor: thermal.critical.wash,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    marginBottom: spacing.lg,
-  },
-  errorText: { ...text.small, flex: 1, color: thermal.critical.line },
+  errorBanner: { marginBottom: spacing.lg },
 
   empty: { alignItems: 'center', paddingVertical: spacing.xxl, paddingHorizontal: spacing.lg },
   emptyIcon: {
@@ -905,8 +882,6 @@ const styles = StyleSheet.create({
   emptyDescription: { marginTop: spacing.sm, textAlign: 'center', maxWidth: 300 },
   emptyAction: { marginTop: spacing.lg, alignSelf: 'stretch', paddingHorizontal: spacing.xl },
 
-  loader: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl, gap: spacing.md },
-  loaderLabel: { textAlign: 'center' },
 
   skeletonRow: {
     flexDirection: 'row',

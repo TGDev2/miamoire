@@ -3,6 +3,7 @@ import React, { useCallback, useRef, useState } from 'react';
 import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { api, generateOperationKey } from '../../src/api/client';
+import { loadFailureText } from '../../src/api/loadFailure';
 import { keepsOperationKey } from '../../src/api/operationKeys';
 import type { MealPlanEntry, MealPlanOverview, SaveTodayCandidate } from '../../src/api/types';
 import { useFeedback } from '../../src/components/Feedback';
@@ -23,19 +24,17 @@ import {
   useTopInset,
 } from '../../src/components/ui';
 import { deadlineOf } from '../../src/deadline';
+import { Breakdown } from '../../src/design/states';
+import { grounds } from '../../src/design/tokens';
 import { useEnterAnimation, useReducedMotion } from '../../src/motion';
 import { resyncExpiryAlerts } from '../../src/notifications/useExpiryAlerts';
 import { useShoppingSession } from '../../src/shopping/ShoppingSessionContext';
-import { colors, deadlineSentence, spacing, text, thermalFor, type ThermalLevel } from '../../src/theme';
+import { colors, deadlineSentence, spacing, text, thermalFor } from '../../src/theme';
 
 type LoadState<T> =
   | { status: 'loading' }
   | { status: 'error'; message: string }
   | { status: 'ready'; value: T };
-
-function errorMessage(exception: unknown): string {
-  return exception instanceof Error ? exception.message : 'Chargement impossible.';
-}
 
 /**
  * « Qu'est-ce que je dois faire maintenant ? » — l'écran d'ouverture de
@@ -82,36 +81,36 @@ export default function TodayScreen() {
   // d'autres téléphones du foyer : on recharge à chaque retour sur l'onglet.
   // Les trois signaux sont indépendants : l'échec de l'un ne doit ni bloquer
   // les deux autres, ni se lire comme « rien à faire » (leçon nº 27).
-  useFocusEffect(
-    useCallback(() => {
-      setUrgent({ status: 'loading' });
-      setReview({ status: 'loading' });
-      setCuts({ status: 'loading' });
-      setMealPlan({ status: 'loading' });
+  const load = useCallback(() => {
+    setUrgent({ status: 'loading' });
+    setReview({ status: 'loading' });
+    setCuts({ status: 'loading' });
+    setMealPlan({ status: 'loading' });
 
-      void resyncExpiryAlerts();
+    void resyncExpiryAlerts();
 
-      void api
-        .saveToday()
-        .then((response) => setUrgent({ status: 'ready', value: response.items }))
-        .catch((exception) => setUrgent({ status: 'error', message: errorMessage(exception) }));
+    void api
+      .saveToday()
+      .then((response) => setUrgent({ status: 'ready', value: response.items }))
+      .catch((exception) => setUrgent({ status: 'error', message: loadFailureText(exception) }));
 
-      void api
-        .reviewQueue(10)
-        .then((response) => setReview({ status: 'ready', value: response.items.length }))
-        .catch((exception) => setReview({ status: 'error', message: errorMessage(exception) }));
+    void api
+      .reviewQueue(10)
+      .then((response) => setReview({ status: 'ready', value: response.items.length }))
+      .catch((exception) => setReview({ status: 'error', message: loadFailureText(exception) }));
 
-      void api
-        .cutQueue()
-        .then((response) => setCuts({ status: 'ready', value: response.items.length }))
-        .catch((exception) => setCuts({ status: 'error', message: errorMessage(exception) }));
+    void api
+      .cutQueue()
+      .then((response) => setCuts({ status: 'ready', value: response.items.length }))
+      .catch((exception) => setCuts({ status: 'error', message: loadFailureText(exception) }));
 
-      void api
-        .mealPlan()
-        .then((response) => setMealPlan({ status: 'ready', value: response }))
-        .catch((exception) => setMealPlan({ status: 'error', message: errorMessage(exception) }));
-    }, []),
-  );
+    void api
+      .mealPlan()
+      .then((response) => setMealPlan({ status: 'ready', value: response }))
+      .catch((exception) => setMealPlan({ status: 'error', message: loadFailureText(exception) }));
+  }, []);
+
+  useFocusEffect(load);
 
   /**
    * Les quatre gestes de la carte, avec cinq secondes pour se raviser.
@@ -125,7 +124,6 @@ export default function TodayScreen() {
     candidate: SaveTodayCandidate,
     actionId: string,
     message: string,
-    tone: ThermalLevel,
     action: (operationKey: string) => Promise<unknown>,
   ) {
     const itemId = candidate.stockItem.id;
@@ -137,7 +135,6 @@ export default function TodayScreen() {
 
     commitWithUndo({
       message: `${candidate.stockItem.variant.culinaryLabel} — ${message}`,
-      tone,
       commit: async () => {
         try {
           await action(operationKeyFor(itemId, actionId));
@@ -192,6 +189,20 @@ export default function TodayScreen() {
     }
   }
 
+  // Four signals, one network: when none of them answered, it is one outage, and
+  // saying it four times hides that nothing else is wrong.
+  if ([urgent, review, cuts, mealPlan].every((signal) => 'error' === signal.status)) {
+    return (
+      <View style={[styles.breakdown, topInset]}>
+        <Breakdown
+          title="Impossible de préparer votre soirée"
+          message={'error' === urgent.status ? urgent.message : ''}
+          onRetry={load}
+        />
+      </View>
+    );
+  }
+
   return (
     <ScrollView style={topInset} contentContainerStyle={styles.container}>
       <ScreenHeader eyebrow={todayLabel()} title="Aujourd'hui" />
@@ -214,22 +225,22 @@ export default function TodayScreen() {
               animate={!reducedMotion}
               onOpen={() => router.push(`/item/${candidate.stockItem.id}`)}
               onConsumed={() =>
-                run(candidate, 'consumed', 'tout consommé', 'calm', (operationKey) =>
+                run(candidate, 'consumed', 'tout consommé', (operationKey) =>
                   api.consume(candidate.stockItem.id, { mode: 'all' }, operationKey),
                 )
               }
               onSnoozed={() =>
-                run(candidate, 'snoozed', 'rappel repoussé', 'calm', (operationKey) =>
+                run(candidate, 'snoozed', 'rappel repoussé', (operationKey) =>
                   api.snoozeStockItem(candidate.stockItem.id, operationKey),
                 )
               }
               onDiscarded={() =>
-                run(candidate, 'discarded', 'jeté', 'critical', (operationKey) =>
+                run(candidate, 'discarded', 'jeté', (operationKey) =>
                   api.discard(candidate.stockItem.id, operationKey, 'Jeté depuis Aujourd\'hui'),
                 )
               }
               onFrozen={() =>
-                run(candidate, 'frozen', 'congelé', 'safe', (operationKey) =>
+                run(candidate, 'frozen', 'congelé', (operationKey) =>
                   api.freezeStockItem(candidate.stockItem.id, operationKey),
                 )
               }
@@ -353,6 +364,12 @@ export default function TodayScreen() {
       <SectionTitle>Préparer la suite</SectionTitle>
       <Card style={styles.rowCard}>
         <Row
+          icon="pot-steam-outline"
+          label="Cuisiner"
+          subtitle="Trois recettes avec ce que vous avez"
+          onPress={() => router.push('/cook')}
+        />
+        <Row
           icon="calendar-blank-outline"
           label="Mon plan de repas"
           subtitle={nextEntry ? `${nextEntry.displayName} · ${formatShortDate(nextEntry.date)}` : 'Aucun repas planifié'}
@@ -458,6 +475,7 @@ function TodayCard({
 }
 
 const styles = StyleSheet.create({
+  breakdown: { flex: 1, backgroundColor: grounds.coral.base },
   container: { padding: spacing.xl, paddingBottom: spacing.xxl * 2, flexGrow: 1 },
   // `paddingLeft` explicitement remis à zéro : `Card` en pose un pour dégager
   // le rail, et Yoga le fait gagner sur le `padding: 0` qui suit. Ici, ce sont

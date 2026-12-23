@@ -181,7 +181,7 @@ export default function ReceiptScreen() {
     const added = addReceiptReading(reading);
     const { toDecide, ready } = groupLines(added);
     haptics.success();
-    notify(summary(added.length, ready.length, toDecide.length), 'safe');
+    notify(summary(added.length, ready.length, toDecide.length));
     router.replace('/shopping-review');
   }
 
