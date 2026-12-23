@@ -208,9 +208,9 @@ Il n'existe **aucune route qui énumère les foyers** : on rejoint un foyer par 
 code, jamais en le choisissant dans une liste. La création et l'adhésion, seuls
 points d'entrée ouverts sans code, sont limitées en débit par adresse IP.
 
-Les deux routes qui appellent un modèle — quota gratuit ou clé payante — sont
-plafonnées à la fois **par foyer et par adresse IP** : `POST /recipes/suggest` à
-30 appels par heure, `POST /grocery-returns/receipt` à 10 par heure. Le plafond par
+Les trois routes qui appellent un modèle — quota gratuit ou clé payante — sont
+plafonnées à la fois **par foyer et par adresse IP** : `POST /recipes/suggest`
+et `POST /dinner` à 30 appels par heure ensemble, `POST /grocery-returns/receipt` à 10 par heure. Le plafond par
 adresse compte : créer un foyer étant public, un plafond par foyer seul se
 contournerait en en créant d'autres. L'action porte l'attribut `#[ModelCall]` ;
 `ModelCallThrottleListener` authentifie le foyer **avant** de consommer quoi que ce
@@ -430,6 +430,23 @@ d'un vrai foyer en compte 115 aux noms de fiches Open Food Facts. Chaque puce
 prenait toute la largeur : il fallait **huit balayages** pour atteindre « Proposer
 3 recettes ». Un réglage facultatif ne doit pas enterrer l'action principale de
 l'écran qui le porte.
+
+## Le plat du soir
+
+`/api/dinner` prépare le dîner du foyer. Un appel au modèle par jour et par foyer donne
+jusqu'à trois recettes, gardées sur le serveur (table `dinner`, une ligne par foyer) et servies
+à tous les téléphones, sans nouvel appel. C'est le téléphone qui demande la préparation : rien
+ne tourne la nuit, l'hébergement gratuit met le serveur en veille.
+
+- **Un seul appel, même à deux.** `DinnerRepository::claim()` prend la préparation en une seule
+  instruction SQL ; l'autre téléphone attend le même résultat. Une préparation abandonnée se
+  reprend après trois minutes.
+- **Jamais un plat devenu impossible.** Le verdict n'est pas gardé : à chaque lecture, stock et
+  exclusions sont revérifiés, et une idée qui ne peut plus se cuisiner disparaît.
+- **Le dîner fait, plus rien n'est préparé** : une confirmation de recette envoyée avec
+  `dinner: true` clôt la soirée.
+- **La raison d'un échec** n'est montrée que si elle s'adresse au foyer (« toutes écartées »),
+  jamais un message d'exploitation.
 
 ## Enregistrer une recette
 
@@ -1500,9 +1517,9 @@ périme plus tôt.
 Toutes les routes sont sous `/api`. **Trois** sont publiques, et elles seules : santé,
 création, adhésion — c'est-à-dire ce qui précède l'accès à un foyer. Toutes les autres
 exigent `X-Household` **et** `X-Household-Key` ; celles qui écrivent exigent en plus
-`X-Member`. Les deux routes qui appellent un modèle, `POST /recipes/suggest` et
-`POST /grocery-returns/receipt`, sont en plus plafonnées par foyer et par adresse IP
-(30 et 10 appels par heure) : au-delà, `429` et
+`X-Member`. Les trois routes qui appellent un modèle, `POST /recipes/suggest`, `POST /dinner`
+et `POST /grocery-returns/receipt`, sont en plus plafonnées par foyer et par adresse IP
+(30 appels par heure pour les deux premières ensemble, 10 pour la dernière) : au-delà, `429` et
 `{"error": "Trop de demandes en peu de temps. Réessayez dans quelques minutes."}`.
 
 Cette règle était écrite ici avant d'être tenue : les trois routes `/products` ne
@@ -1543,10 +1560,12 @@ voir une dépendance qu'un contrôleur a simplement oublié de déclarer.
 | `GET` | `/inventory/summary` | Inventaire agrégé par ingrédient |
 | `GET` | `/inventory/cut-queue` | In-stock meat and fish whose cut is unknown |
 | `POST` | `/recipes/suggest` | 3 propositions (aucune écriture) ; `priorities` impose jusqu'à 3 aliments et, facultativement, la quantité à écouler de chacun |
+| `GET` | `/dinner` | Le plat du soir du foyer : son état (`none`, `preparing`, `ready`, `failed`, `cooked`) et les idées encore réalisables. Aucun modèle sollicité |
+| `POST` | `/dinner` | Le prépare s'il n'y en a pas, avec le corps de `/recipes/suggest` ; sinon rend ce qui est déjà prêt |
 | `POST` | `/recipes/prompt` | Même corps que `/recipes/suggest` : la consigne et l'inventaire en un texte à coller dans un autre assistant ; chaque recette de la réponse se termine par un bloc d'import. Aucun modèle sollicité, aucune écriture |
 | `POST` | `/recipes/modification-prompt` | `{savedRecipeId}` ou `{recipe}` : une recette et l'inventaire, à faire modifier par un autre assistant. Aucune écriture |
 | `POST` | `/recipes/import` | `{text}` : lit les recettes collées depuis un autre assistant, les rattache au stock, refuse celles qui enfreignent une exclusion. Aucune écriture : on garde la sienne avec `POST /recipes/saved` |
-| `POST` | `/recipes/confirm` | Applique la déduction après confirmation |
+| `POST` | `/recipes/confirm` | Applique la déduction après confirmation ; `dinner: true` dit que c'était le dîner |
 | `GET` `POST` | `/recipes/saved` | Recettes conservées par le foyer ; enregistrement idempotent |
 | `GET` `DELETE` | `/recipes/saved/{id}` | Une recette enregistrée, et son retrait |
 
