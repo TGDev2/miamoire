@@ -1,64 +1,38 @@
 import { useRouter } from 'expo-router';
-import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { api } from '../src/api/client';
-import type { Feasibility, InventorySummary, PriorityOutcome, Recipe } from '../src/api/types';
-import { Badge, Button, Card, EmptyState, Icon, Stamp, fromIsoDate } from '../src/components/ui';
+import type { InventoryIngredient, Recipe } from '../src/api/types';
+import { Button, TextLink } from '../src/design/controls';
+import { plateFor } from '../src/design/dishes';
+import { BigTitle, Lead, Screen, SectionTitle, TopBar } from '../src/design/layout';
+import { HeroPlate, Plate } from '../src/design/Plate';
+import { corner, grounds, palette, type, type Ground } from '../src/design/tokens';
+import { datedFoods, dishLine, listText, savedBy } from '../src/dinner/tonight';
 import * as haptics from '../src/haptics';
+import { proposalGround } from '../src/recipes/ideas';
 import { useRecipes } from '../src/recipes/RecipeContext';
-import {
-  colors,
-  feasibilityPresentation,
-  font,
-  radius,
-  spacing,
-  text,
-  thermal,
-  thermalFor,
-} from '../src/theme';
 
-/** Ordre d'affichage : le plus immédiatement réalisable en premier. */
-const ORDER: Feasibility[] = ['ready', 'adapted', 'needs_shopping'];
+/** The most immediately cookable first. */
+const ORDER = ['ready', 'safety_unknown', 'needs_reassociation', 'needs_shopping', 'incompatible'];
 
-/** L'échéance d'un ingrédient de l'inventaire, réduite à ce que le cachet imprime. */
-interface Urgency {
-  days: number;
-  date: string;
-  estimated: boolean;
-}
-
-/** « 2026-08-09 » → 3, compté en jours entiers et en heure locale. */
-function daysUntil(iso: string): number {
-  const midnight = new Date();
-  midnight.setHours(0, 0, 0, 0);
-
-  return Math.round((fromIsoDate(iso).getTime() - midnight.getTime()) / 86_400_000);
-}
+const TITLES: Record<number, string> = { 1: 'Un plat', 2: 'Deux plats', 3: 'Trois plats' };
 
 export default function RecipeListScreen() {
   const router = useRouter();
   const { suggestion, lastRequest, generate } = useRecipes();
-
-  /**
-   * L'inventaire, uniquement pour ses échéances.
-   *
-   * L'échelle thermique — la seule couleur de l'application, celle qui dit le
-   * temps qui reste — disparaissait de tout le parcours recette. Or c'est
-   * exactement l'écran où l'on choisit quoi sauver : une proposition qui écoule
-   * un lot à J−1 ne le montrait nulle part.
-   */
-  const [inventory, setInventory] = useState<InventorySummary | null>(null);
+  /** Only for the deadlines: without them, the cards simply say less. */
+  const [stock, setStock] = useState<InventoryIngredient[]>([]);
 
   useEffect(() => {
     let cancelled = false;
 
     api
       .inventory()
-      .then((value) => {
-        if (!cancelled) setInventory(value);
+      .then(({ ingredients }) => {
+        if (!cancelled) setStock(ingredients);
       })
-      // Sans les échéances, les cartes se lisent comme avant : ce n'est pas bloquant.
       .catch(() => undefined);
 
     return () => {
@@ -66,300 +40,148 @@ export default function RecipeListScreen() {
     };
   }, []);
 
-  const urgencies = useMemo(() => {
-    const map = new Map<string, Urgency>();
-
-    for (const ingredient of inventory?.ingredients ?? []) {
-      // The earliest deadline that is one: a frozen part's date is a quality
-      // limit, and a recipe does not "save" a lot from the freezer.
-      const deadline = ingredient.deadlines.find((part) => !part.frozen && null !== part.useBy);
-      if (undefined === deadline || null === deadline.useBy) continue;
-
-      map.set(ingredient.key, {
-        days: daysUntil(deadline.useBy),
-        date: deadline.useBy,
-        estimated: deadline.useByIsEstimated,
-      });
-    }
-
-    return map;
-  }, [inventory]);
-
-  /** Rejouer les mêmes réglages : l'attente, elle, se regarde sur « Cuisiner ». */
-  function regenerate() {
-    if (null === lastRequest) return;
-
-    haptics.tap();
-    generate(lastRequest);
-    router.back();
-  }
+  const back = () => (router.canGoBack() ? router.back() : router.replace('/today'));
 
   if (!suggestion || 0 === suggestion.recipes.length) {
     return (
-      <EmptyState
-        icon="pot-steam-outline"
-        title="Aucune proposition"
-        description="Réglez les convives, le temps et les équipements, puis lancez une génération."
-        action={<Button label="Aller à Cuisiner" onPress={() => router.back()} />}
-      />
+      <Screen
+        ground="coral"
+        hero={<HeroPlate ground="coral" />}
+        top={<TopBar onPress={back} />}
+        zone={
+          <>
+            <BigTitle ground="coral">{"Ces plats ne sont plus là"}</BigTitle>
+            <Lead ground="coral">{"Je les garde jusqu'à la fermeture de l'application. J'en trouve d'autres en une minute."}</Lead>
+          </>
+        }
+      >
+        <Button label="Choisir mes envies" onPress={() => router.dismissTo('/cook')} />
+      </Screen>
     );
   }
 
-  const sorted = [...suggestion.recipes].sort(
-    (a, b) => ORDER.indexOf(a.feasibility) - ORDER.indexOf(b.feasibility),
-  );
+  const { recipes, rejected, requiredIngredient, desiredIngredients } = suggestion;
+  const foods = datedFoods(stock, new Date());
+  const rank = ({ plan, missingIngredients }: Recipe) =>
+    ORDER.indexOf(plan.status) * 2 + (missingIngredients.some(({ essential }) => essential) ? 1 : 0);
+  const sorted = recipes.map((recipe, index) => ({ recipe, index })).sort((a, b) => rank(a.recipe) - rank(b.recipe));
+  const tonight = !lastRequest?.mealType || 'dinner' === lastRequest.mealType;
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      {/* Ce que l'utilisateur a imposé, rappelé là où il en voit le résultat :
-          sans cela, trois recettes autour du même aliment ressemblent à une
-          coïncidence plutôt qu'à une contrainte respectée. */}
-      {suggestion.requiredIngredient ? (
-        <Card style={styles.notice}>
-          <Text style={text.label}>Aliment imposé</Text>
-          <Text style={[text.subheading, styles.noticeTitle]}>
-            {suggestion.requiredIngredient.label}
-            {suggestion.requiredIngredient.targetLabel
-              ? ` — ${suggestion.requiredIngredient.targetLabel} à écouler`
-              : ''}
-          </Text>
-          <Text style={[text.small, styles.noticeLine]}>
-            {suggestion.requiredIngredient.targetLabel
-              ? "Chaque proposition ci-dessous l'utilise, et en écoule au moins l'essentiel. Celles qui restaient nettement en dessous ont été écartées."
-              : "Chaque proposition ci-dessous l'utilise. Celles qui l'ignoraient ont été écartées."}
-          </Text>
-        </Card>
-      ) : null}
+    <Screen
+      ground="white"
+      top={<TopBar onPress={back} />}
+      zone={
+        <>
+          <BigTitle ground="white" small>
+            {`${TITLES[recipes.length] ?? `${recipes.length} plats`} pour ${tonight ? 'ce\u00a0soir' : 'vous'}`}
+          </BigTitle>
+          {/* Ce que l'on a imposé, rappelé là où l'on en voit le résultat : sans
+              cela, trois plats autour du même aliment ressemblent à une coïncidence. */}
+          {requiredIngredient ? (
+            <Lead ground="white">
+              {`Autour de : ${requiredIngredient.label}${requiredIngredient.targetLabel ? ` (${requiredIngredient.targetLabel})` : ''}.`}
+            </Lead>
+          ) : null}
 
-      {/* Une proposition qui disparaît sans explication ressemble à une panne.
-          C'est au contraire un contrôle qui a fonctionné. */}
-      {suggestion.rejected.length > 0 ? (
-        <Card style={styles.notice}>
-          <View style={styles.noticeHead}>
-            <Icon name="shield-check-outline" size={18} />
-            <Text style={text.label}>
-              {1 === suggestion.rejected.length
-                ? '1 proposition écartée'
-                : `${suggestion.rejected.length} propositions écartées`}
-            </Text>
-          </View>
-          {suggestion.rejected.map((entry, position) => (
-            <Text key={`rejected-${position}`} style={[text.small, styles.noticeLine]}>
-              « {entry.recipeName} » — {entry.reason}
-            </Text>
-          ))}
-          <Text style={[text.small, styles.noticeFooter]}>
-            Chaque recette est relue avant affichage : titre, ingrédients, adaptations et étapes
-            comprises, ainsi que l'usage réel de l'aliment imposé.
-          </Text>
-        </Card>
-      ) : null}
+          {sorted.map(({ recipe, index }) => {
+            const saved = savedBy(recipe, foods).saved.map(({ label }) => label);
+            const used = new Set([...recipe.ingredientsFromInventory, ...recipe.stockConsumptionProposal].map(({ key }) => key));
+            const wished = desiredIngredients.filter(({ key }) => used.has(key)).map(({ label }) => label);
 
-      {/* L'ordre était imposé et jamais expliqué. */}
-      <Text style={[text.label, styles.orderNote]}>
-        De la plus immédiatement réalisable à celle qui demande un complément
-      </Text>
+            return (
+              <Card
+                key={index}
+                ground={proposalGround(index)}
+                recipe={recipe}
+                note={
+                  saved.length > 0
+                    ? `Sauve : ${listText(saved)}`
+                    : wished.length > 0
+                      ? `Utilise aussi : ${listText(wished)}`
+                      : null
+                }
+                onPress={() => router.push(`/recipe/${index}`)}
+              />
+            );
+          })}
 
-      {sorted.map((recipe) => {
-        const originalIndex = suggestion.recipes.indexOf(recipe);
-        return (
-          <RecipeCard
-            key={`${recipe.recipeName}-${originalIndex}`}
-            recipe={recipe}
-            desiredIngredients={suggestion.desiredIngredients}
-            urgencies={urgencies}
-            onPress={() => router.push(`/recipe/${originalIndex}`)}
-          />
-        );
-      })}
+          {/* Une proposition qui disparaît sans explication ressemble à une panne.
+              C'est au contraire un contrôle qui a fonctionné. */}
+          {rejected.length > 0 ? (
+            <View style={styles.rejected}>
+              <SectionTitle>{1 === rejected.length ? 'Un plat écarté' : `${rejected.length} plats écartés`}</SectionTitle>
+              {rejected.map(({ recipeName, reason }, position) => (
+                <Text key={position} style={[type.body, styles.ink]}>
+                  « {recipeName} » : {reason}
+                </Text>
+              ))}
+            </View>
+          ) : null}
 
-      {null === lastRequest ? null : (
-        <Button
-          label="Relancer avec les mêmes réglages"
-          variant="secondary"
-          icon="refresh"
-          onPress={regenerate}
-          hint="Reprend convives, temps et équipements sans repasser par le formulaire"
-          style={styles.again}
-        />
-      )}
-    </ScrollView>
+          {null !== lastRequest ? (
+            <Button
+              label="Trois autres idées"
+              kind="quiet"
+              hint="Avec les mêmes envies"
+              onPress={() => {
+                haptics.tap();
+                generate(lastRequest);
+                router.dismissTo('/cook');
+              }}
+            />
+          ) : null}
+          <TextLink label="Changer mes envies" onPress={() => router.dismissTo('/cook')} />
+        </>
+      }
+    />
   );
 }
 
-/**
- * Les aliments souhaités que CETTE recette utilise réellement — recoupés
- * côté client plutôt que renvoyés par le serveur, l'information existe déjà
- * dans `ingredientsFromInventory`/`stockConsumptionProposal`.
- */
-function usedDesiredLabels(recipe: Recipe, desiredIngredients: PriorityOutcome[]): string[] {
-  const usedKeys = new Set([
-    ...recipe.ingredientsFromInventory.map((entry) => entry.key),
-    ...recipe.stockConsumptionProposal.map((entry) => entry.key),
-  ]);
-
-  return desiredIngredients
-    .filter((entry) => usedKeys.has(entry.key))
-    .map((entry) => entry.label);
-}
-
-/**
- * Le lot le plus pressé que la recette écoule.
- *
- * C'est le seul chiffre qui départage vraiment trois propositions également
- * réalisables : celle qui sauve ce qui périme demain n'est pas l'égale de celle
- * qui entame un paquet de riz.
- */
-function mostUrgent(recipe: Recipe, urgencies: Map<string, Urgency>): Urgency | null {
-  let earliest: Urgency | null = null;
-
-  for (const ingredient of recipe.ingredientsFromInventory) {
-    // `key` est facultatif sur une recette enregistrée avant ce champ : sans
-    // clé, l'ingrédient ne peut être rattaché à aucun lot.
-    if (undefined === ingredient.key) continue;
-
-    const urgency = urgencies.get(ingredient.key);
-    if (undefined === urgency) continue;
-    if (null === earliest || urgency.days < earliest.days) earliest = urgency;
-  }
-
-  return earliest;
-}
-
-function RecipeCard({
+/** One idea: its plate, its name, how long, and what it saves. */
+function Card({
+  ground,
   recipe,
-  desiredIngredients,
-  urgencies,
+  note,
   onPress,
 }: {
+  ground: Ground;
   recipe: Recipe;
-  desiredIngredients: PriorityOutcome[];
-  urgencies: Map<string, Urgency>;
+  note: string | null;
   onPress: () => void;
 }) {
-  const presentation = feasibilityPresentation[recipe.feasibility] ?? feasibilityPresentation.ready;
-  const missingEssential = recipe.missingIngredients.filter((entry) => entry.essential);
-  const usedDesired = usedDesiredLabels(recipe, desiredIngredients);
-  const urgency = mostUrgent(recipe, urgencies);
-
-  // Le rail thermique de la carte reprend l'échéance qu'elle sauve : une colonne
-  // de propositions se hiérarchise alors d'un regard, comme une liste de lots.
-  const level = null === urgency ? undefined : thermalFor(urgency.days);
+  const line = dishLine(recipe, true);
 
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${recipe.recipeName}. ${presentation.label}. ${recipe.preparationTime} minutes, ${recipe.servings} ${recipe.servings > 1 ? 'personnes' : 'personne'}, ${recipe.ingredientsFromInventory.length} ingrédients de votre stock${
-        null === urgency ? '' : `. Sauve un lot à ${urgency.days} jours`
-      }${
-        missingEssential.length > 0
-          ? `. À acheter : ${missingEssential.map((entry) => entry.label).join(', ')}`
-          : ''
-      }`}
-      accessibilityHint="Ouvre la recette et sa préparation"
-      style={({ pressed }) => [styles.card, pressed && styles.pressed]}
+      accessibilityLabel={[recipe.recipeName, line, note].filter(Boolean).join('. ')}
+      accessibilityHint="Ouvre la recette"
+      style={({ pressed }) => [styles.card, { backgroundColor: pressed ? grounds[ground].shade : grounds[ground].base }]}
     >
-      {undefined === level ? null : (
-        <View style={[styles.rail, { backgroundColor: thermal[level].line }]} />
-      )}
-
-      <View style={styles.cardHead}>
-        <Badge label={presentation.label} level={presentation.level} />
-        {null === urgency ? null : (
-          <Stamp days={urgency.days} date={urgency.date} estimated={urgency.estimated} decorative />
-        )}
-      </View>
-
-      <Text style={[text.title, styles.title]}>{recipe.recipeName}</Text>
-      <Text style={[text.small, styles.summary]}>{recipe.summary}</Text>
-
-      {/* Trois mesures alignées, dans la voix machine : le temps, les convives,
-          ce que la recette prend déjà chez vous. Ce sont les seuls chiffres
-          comparables entre les propositions, et ils étaient les plus petits de
-          l'écran — la valeur passe devant, la rubrique la légende. */}
-      <View style={styles.metaRow}>
-        <Measure value={`${recipe.preparationTime}`} unit="min" caption="Préparation" />
-        <Measure value={`${recipe.servings}`} unit="pers." caption="Convives" />
-        <Measure
-          value={`${recipe.ingredientsFromInventory.length}`}
-          unit=""
-          caption="De votre stock"
-        />
-      </View>
-
-      {missingEssential.length > 0 ? (
-        <Text style={[text.small, styles.missing]}>
-          À acheter : {missingEssential.map((entry) => entry.label).join(', ')}
-        </Text>
-      ) : null}
-
-      {recipe.substitutions.length > 0 ? (
-        <Text style={[text.small, styles.detail]}>
-          {recipe.substitutions.map((entry) => `${entry.original} → ${entry.replacedBy}`).join(' · ')}
-        </Text>
-      ) : null}
-
-      {usedDesired.length > 0 ? (
-        <Text style={[text.small, styles.detail]}>Utilise aussi : {usedDesired.join(', ')}</Text>
-      ) : null}
+      <Plate ground={ground} size={240} {...plateFor(recipe)} style={styles.plate} />
+      <Text style={[type.step, styles.name]}>{recipe.recipeName}</Text>
+      <Text style={[type.label, styles.ink]}>{line}</Text>
+      {null !== note ? <Text style={[type.label, styles.ink]}>{note}</Text> : null}
     </Pressable>
   );
 }
 
-function Measure({ value, unit, caption }: { value: string; unit: string; caption: string }) {
-  return (
-    <View style={styles.measure}>
-      <Text style={styles.measureValue} numberOfLines={1}>
-        {value}
-        {unit ? <Text style={styles.measureUnit}> {unit}</Text> : null}
-      </Text>
-      <Text style={styles.measureCaption} numberOfLines={1}>
-        {caption}
-      </Text>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  container: { padding: spacing.xl, paddingBottom: spacing.xxl },
+  ink: { color: palette.ink },
   card: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.lg,
-    padding: spacing.lg,
-    paddingLeft: spacing.lg + spacing.xs,
-    marginBottom: spacing.md,
+    minHeight: 268,
+    paddingHorizontal: 24,
+    paddingBottom: 20,
+    // The name starts under the plate, however long it is.
+    paddingTop: 128,
+    justifyContent: 'flex-end',
+    gap: 6,
+    borderRadius: 30,
     overflow: 'hidden',
   },
-  pressed: { backgroundColor: colors.surfaceSunk },
-  rail: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 3 },
-  cardHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-  title: { marginTop: spacing.md },
-  summary: { marginTop: spacing.xs },
-
-  metaRow: {
-    flexDirection: 'row',
-    marginTop: spacing.md,
-    paddingTop: spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-  },
-  measure: { flex: 1 },
-  measureValue: { fontFamily: font.monoSemiBold, fontSize: 17, lineHeight: 22, color: colors.ink },
-  measureUnit: { fontFamily: font.mono, fontSize: 11, color: colors.inkMuted },
-  measureCaption: { ...text.label, fontSize: 9, marginTop: 2 },
-
-  missing: { marginTop: spacing.md, color: thermal.soon.line, fontFamily: font.sansMedium },
-  detail: { marginTop: spacing.xs },
-
-  notice: { marginBottom: spacing.md },
-  noticeHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  noticeTitle: { marginTop: spacing.sm },
-  noticeLine: { marginTop: spacing.xs },
-  noticeFooter: { marginTop: spacing.sm },
-
-  orderNote: { marginBottom: spacing.md },
-  again: { marginTop: spacing.md },
+  plate: { position: 'absolute', right: -58, top: -112 },
+  name: { color: palette.ink },
+  rejected: { padding: 20, gap: 6, borderRadius: corner.card, backgroundColor: palette.mist },
 });

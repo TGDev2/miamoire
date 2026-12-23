@@ -901,6 +901,29 @@ export default function StockItemScreen() {
         />
       )}
 
+      {/* Freezing stops the clock, it does not turn it back: on a lot whose date
+          has already passed, the button would promise what it cannot do. And
+          thawed food is never refrozen. */}
+      {!item.isArchived &&
+      item.remainingQuantity > 0 &&
+      'freezer' !== item.storageLocation &&
+      'expired' !== item.status &&
+      null === item.thawedAt ? (
+        <Button
+          label="Congeler"
+          variant="secondary"
+          onPress={() =>
+            run('freeze', async (operationKey) => {
+              await api.freezeStockItem(id, operationKey);
+              notify('Au congélateur : la date ne presse plus');
+            })
+          }
+          disabled={null !== busy}
+          loading={'freeze' === busy}
+          style={styles.spaced}
+        />
+      ) : null}
+
       {/* Les deux gardes de cet écran étaient à l'envers : « Jeter » et « Tout
           consommer » — irréversibles, sans inverse côté serveur — partaient en
           un seul appui, tandis qu'« Archiver », documenté juste au-dessus comme

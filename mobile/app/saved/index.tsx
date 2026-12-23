@@ -70,7 +70,7 @@ export default function SavedRecipesScreen() {
         <EmptyState
           icon="content-save-outline"
           title="Aucune recette enregistrée"
-          description="Ouvrez une proposition depuis l'onglet Cuisiner et touchez « Enregistrer cette recette », ou importez une recette écrite par un autre assistant."
+          description="Un plat vous a plu ? Touchez « Garder » sur sa recette, ou importez une recette écrite par un autre assistant."
           action={
             <Button
               label="Importer une recette"

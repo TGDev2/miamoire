@@ -22,6 +22,7 @@ import { FeedbackProvider } from '../src/components/Feedback';
 import { face } from '../src/design/tokens';
 import { presentationFor, routeForNotification } from '../src/notifications/routing';
 import { useExpiryAlerts } from '../src/notifications/useExpiryAlerts';
+import { DinnerProvider } from '../src/dinner/DinnerContext';
 import { IdeasReady } from '../src/recipes/IdeasReady';
 import { RecipeProvider } from '../src/recipes/RecipeContext';
 import { SessionProvider, useSession } from '../src/session/SessionContext';
@@ -72,6 +73,7 @@ export default function RootLayout() {
           <NotificationRouting />
           <TimerProvider>
           <RecipeProvider>
+          <DinnerProvider>
             <IdeasReady />
             <ShoppingSessionProvider>
               <StatusBar style="dark" />
@@ -92,20 +94,23 @@ export default function RootLayout() {
                 <Stack.Screen name="cuts" options={{ title: 'Préciser les formes' }} />
                 <Stack.Screen name="quick-consume" options={{ title: "J'ai utilisé quelque chose" }} />
                 <Stack.Screen name="meal-plan" options={{ title: 'Mon plan de repas' }} />
-                <Stack.Screen name="meal-plan-entry/[id]" options={{ title: 'Repas planifié' }} />
+                <Stack.Screen name="meal-plan-entry/[id]" options={{ headerShown: false }} />
                 <Stack.Screen name="shopping-review" options={{ title: 'Retour de courses' }} />
                 <Stack.Screen name="receipt" options={{ title: 'Ticket de caisse' }} />
                 <Stack.Screen name="shopping-advisor" options={{ title: 'Avant les courses' }} />
                 <Stack.Screen name="shopping-check" options={{ title: 'Vérifier un produit', headerShown: false }} />
                 <Stack.Screen name="item/[id]" options={{ title: 'Fiche aliment' }} />
-                <Stack.Screen name="recipes" options={{ title: 'Recettes proposées' }} />
-                <Stack.Screen name="recipe/[index]" options={{ title: 'Recette' }} />
+                <Stack.Screen name="recipes" options={{ headerShown: false }} />
+                <Stack.Screen name="cook" options={{ headerShown: false }} />
+                <Stack.Screen name="dinner/[index]" options={{ headerShown: false }} />
+                <Stack.Screen name="recipe/[index]" options={{ headerShown: false }} />
                 <Stack.Screen name="saved/index" options={{ title: 'Mes recettes' }} />
-                <Stack.Screen name="saved/[id]" options={{ title: 'Recette enregistrée' }} />
+                <Stack.Screen name="saved/[id]" options={{ headerShown: false }} />
                 <Stack.Screen name="recipe-import" options={{ title: 'Importer une recette' }} />
                 <Stack.Screen name="cooking/[sessionId]" options={{ headerShown: false }} />
               </Stack>
             </ShoppingSessionProvider>
+          </DinnerProvider>
           </RecipeProvider>
           </TimerProvider>
         </SessionProvider>

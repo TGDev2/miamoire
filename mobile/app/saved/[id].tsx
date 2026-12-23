@@ -1,12 +1,12 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
 
 import { ApiError, api } from '../../src/api/client';
 import type { ConfirmationResponse, RecipePlan, SavedRecipe } from '../../src/api/types';
-import { Button, EmptyState, ErrorBanner, Loader } from '../../src/components/ui';
+import { loadFailureText } from '../../src/api/loadFailure';
+import { Breakdown, Waiting } from '../../src/design/states';
 import { RecipeDetailView } from '../../src/recipes/RecipeDetailView';
-import { spacing } from '../../src/theme';
+import { RecipeGone } from '../../src/recipes/RecipeGone';
 
 /**
  * Une recette enregistrée, affichée par le même écran qu'une proposition.
@@ -19,7 +19,7 @@ import { spacing } from '../../src/theme';
  */
 export default function SavedRecipeScreen() {
   const router = useRouter();
-  const { id, mealPlanEntryId } = useLocalSearchParams<{ id: string; mealPlanEntryId?: string }>();
+  const { id, mealPlanEntryId, start } = useLocalSearchParams<{ id: string; mealPlanEntryId?: string; start?: string }>();
 
   const [saved, setSaved] = useState<SavedRecipe | null>(null);
   const [plan, setPlan] = useState<RecipePlan | null>(null);
@@ -55,7 +55,7 @@ export default function SavedRecipeScreen() {
         return;
       }
 
-      setError(exception instanceof Error ? exception.message : 'Chargement impossible.');
+      setError(loadFailureText(exception));
     }
   }, [id]);
 
@@ -64,23 +64,19 @@ export default function SavedRecipeScreen() {
   }, [load]);
 
   if (missing) {
-    return (
-      <EmptyState
-        icon="content-save-outline"
-        title="Recette introuvable"
-        description="Elle a peut-être été retirée depuis un autre téléphone du foyer."
-      />
-    );
+    return <RecipeGone action="Voir le plat du soir" onAction={() => router.replace('/today')} />;
   }
 
   if (!saved || !plan) {
     return error ? (
-      <View style={styles.failure}>
-        <ErrorBanner message={error} />
-        <Button label="Réessayer" onPress={() => void load()} />
-      </View>
+      <Breakdown
+        title="Impossible d'ouvrir cette recette"
+        message={error}
+        onBack={() => (router.canGoBack() ? router.back() : router.replace('/today'))}
+        onRetry={() => void load()}
+      />
     ) : (
-      <Loader />
+      <Waiting />
     );
   }
 
@@ -93,6 +89,8 @@ export default function SavedRecipeScreen() {
       onConfirmed={setConfirmation}
       savedId={saved.id}
       mealPlanEntryId={mealPlanEntryId}
+      ground="green"
+      start={'1' === start}
       onSavedChange={(next) => {
         // Retirée depuis sa propre fiche : il n'y a plus rien à afficher.
         if (next === null) router.back();
@@ -100,7 +98,3 @@ export default function SavedRecipeScreen() {
     />
   );
 }
-
-const styles = StyleSheet.create({
-  failure: { padding: spacing.lg },
-});

@@ -8,7 +8,6 @@ const source = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
 test('each tab lights itself, and a screen without a tab lights the one it comes from', () => {
   for (const { route } of TABS) assert.equal(litTab(route), route);
-  assert.equal(litTab('cook'), 'today');
   assert.equal(litTab('profile'), 'index');
   assert.equal(litTab('scan'), null);
 });
@@ -23,7 +22,10 @@ test('no screen of the tab group is left without a way in', () => {
   }
 
   assert.ok(source('./TabBar.tsx').includes("navigate('scan')"), 'the round button opens the scanner');
-  assert.ok(source('../../app/(tabs)/today.tsx').includes("push('/cook')"), 'À table leads to Cuisiner');
+  assert.ok(source('../../app/(tabs)/today.tsx').includes("push('/cook')"), 'À table leads to the wishes');
+  for (const door of ['/quick-consume', '/saved', '/meal-plan', '/review', '/cuts', '/shopping-review']) {
+    assert.ok(source('../../app/(tabs)/today.tsx').includes(`go('${door}')`), `À table leads to ${door}`);
+  }
   assert.ok(source('../../app/(tabs)/index.tsx').includes("push('/profile')"), 'Placards leads to the household');
 });
 

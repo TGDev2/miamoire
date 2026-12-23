@@ -13,6 +13,7 @@ import type {
   GroceryReturnLineInput,
   GroceryReturnReceiptLabel,
   GroceryReturnResolvedLine,
+  DinnerResponse,
   Household,
   HouseholdWithKey,
   InventorySummary,
@@ -650,6 +651,21 @@ export const api = {
       },
     }),
 
+  /** Tonight's dinner as it stands. Calls no model. */
+  dinner: () => request<DinnerResponse>('/dinner'),
+
+  /**
+   * Prepares it when there is none: same wait as `suggestRecipes`, once a day for
+   * the whole household. Asked again, it answers what is already prepared.
+   */
+  prepareDinner: (body: RecipeRequestBody, signal?: AbortSignal) =>
+    request<DinnerResponse>('/dinner', {
+      method: 'POST',
+      body,
+      signal,
+      timeout: { ms: 120_000, message: "La recherche a dépassé deux minutes. Réessayez dans un instant." },
+    }),
+
   /**
    * La même demande, rédigée pour être collée dans un autre assistant quand le
    * modèle de l'application ne répond pas. Aucun modèle n'est sollicité : la
@@ -715,6 +731,8 @@ export const api = {
     // Repas planifié dont cette confirmation tient lieu : le serveur remplace
     // la réservation souple par cette consommation réelle, dans le même geste.
     mealPlanEntryId?: string,
+    /** This was tonight's dinner: the household gets no other idea today. */
+    dinner = false,
   ) =>
     request<ConfirmationResponse>('/recipes/confirm', {
       method: 'POST',
@@ -725,6 +743,7 @@ export const api = {
         savedRecipeId: 'savedId' in recipeSource ? recipeSource.savedId : undefined,
         recipe: 'recipe' in recipeSource ? recipeSource.recipe : undefined,
         mealPlanEntryId,
+        dinner: dinner || undefined,
       },
     }),
 

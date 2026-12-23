@@ -660,6 +660,17 @@ export interface Recipe {
   plan: RecipePlan;
 }
 
+/** Tonight's dinner, shared by every phone of the household. */
+export interface DinnerResponse {
+  state: 'none' | 'preparing' | 'ready' | 'failed' | 'cooked';
+  /** Names this evening's ideas; `null` without ideas. */
+  id: string | null;
+  /** Only those that can still be cooked. `index` names an idea for the whole evening: it never shifts. */
+  ideas: Array<{ index: number; recipe: Recipe }>;
+  failure: string | null;
+  cookedName: string | null;
+}
+
 /** Une proposition écartée par le contrôle des exclusions, et la raison exacte. */
 export interface RejectedRecipe {
   recipeName: string;

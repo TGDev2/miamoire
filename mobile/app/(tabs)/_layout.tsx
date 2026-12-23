@@ -18,8 +18,8 @@ export default function TabsLayout() {
   return (
     <Tabs
       initialRouteName="today"
-      // « Cuisiner », the household and the scanner have no tab: « back » returns
-      // to the screen that opened them, not to the first tab.
+      // The household and the scanner have no tab: « back » returns to the screen
+      // that opened them, not to the first tab.
       backBehavior="history"
       tabBar={(props) => <TabBar {...props} />}
       screenOptions={{
@@ -32,7 +32,6 @@ export default function TabsLayout() {
         <Tabs.Screen key={route} name={route} options={{ title: label }} />
       ))}
       <Tabs.Screen name="scan" options={{ title: 'Scanner' }} />
-      <Tabs.Screen name="cook" options={{ title: 'Cuisiner' }} />
       <Tabs.Screen name="profile" options={{ title: 'Mon foyer' }} />
     </Tabs>
   );

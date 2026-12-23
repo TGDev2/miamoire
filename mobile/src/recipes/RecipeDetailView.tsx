@@ -1,39 +1,38 @@
 import { useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  Share,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { KeyboardAvoidingView, Platform, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { ApiError, api, generateOperationKey } from '../api/client';
+import { api, generateOperationKey } from '../api/client';
+import { loadFailureText } from '../api/loadFailure';
 import type {
   ConfirmationResponse,
   ConsumptionLine,
+  InventoryIngredient,
   MealSlot,
   ProductCutValue,
   Recipe,
-  RecipeIngredient,
   RecipePlan,
   Reference,
 } from '../api/types';
-import { Badge, Button, Card, Chip, DateField, ErrorBanner, SectionTitle } from '../components/ui';
+import { useFeedback } from '../components/Feedback';
 import { cookingSourceFor } from '../cooking/cookingProgress';
 import { openSession } from '../cooking/cookingSessions';
+import { Button, Choices, Pair, TextLink } from '../design/controls';
+import { DayChoices } from '../design/DayChoices';
+import { plateFor } from '../design/dishes';
+import { artFor } from '../design/foods';
+import { BigTitle, Dialog, FoodRow, Lead, Notice, Screen, SectionTitle, TopBar } from '../design/layout';
+import { HeroPlate } from '../design/Plate';
+import { corner, face, palette, touch, type, type Ground } from '../design/tokens';
+import { datedFoods, inSentence, wasDinner, whenText } from '../dinner/tonight';
 import * as haptics from '../haptics';
-import type { CookRoute } from './CookMode';
-import { TimerTray } from '../timers/TimerTrayView';
-import { useTimers } from '../timers/TimerProvider';
 import { confirmationLineText, spiceSection } from '../spices/spiceDisplay';
+import { mealSlotOptions } from '../theme';
+import { useTimers } from '../timers/TimerProvider';
+import { TimerTray } from '../timers/TimerTrayView';
+import type { CookRoute } from './CookMode';
+import { quantityText } from './quantity';
 import { readSteps } from './recipeSteps';
-import { colors, feasibilityPresentation, font, mealSlotOptions, radius, spacing, text, thermal } from '../theme';
 
 /**
  * L'écran d'une recette, qu'elle vienne d'une génération ou des enregistrées.
@@ -52,6 +51,9 @@ export function RecipeDetailView({
   savedId,
   onSavedChange,
   mealPlanEntryId,
+  ground = 'coral',
+  dinner = false,
+  start = false,
 }: {
   recipe: Recipe;
   /**
@@ -70,8 +72,14 @@ export function RecipeDetailView({
   onSavedChange: (id: string | null) => void;
   /** Le repas planifié dont cette confirmation tient lieu — sa réservation est remplacée par cette consommation. */
   mealPlanEntryId?: string;
+  ground?: Ground;
+  /** Opened from « À table »: making it settles the evening for the household. */
+  dinner?: boolean;
+  /** « On fait ça » was already said on the previous screen: go straight to the stove. */
+  start?: boolean;
 }) {
   const router = useRouter();
+  const { notify, notifyFailure } = useFeedback();
 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -83,15 +91,16 @@ export function RecipeDetailView({
   const [addedToList, setAddedToList] = useState(false);
   const [addingToList, setAddingToList] = useState(false);
 
+  /** The reader was told the allergy cannot be ruled out, and chose to look anyway. */
+  const [riskRead, setRiskRead] = useState(false);
+  /** The question before anything leaves the cupboards. */
+  const [confirming, setConfirming] = useState<ConsumptionLine[] | null>(null);
+
   const [planningOpen, setPlanningOpen] = useState(false);
   const [planDate, setPlanDate] = useState<string | null>(null);
   const [planSlot, setPlanSlot] = useState<MealSlot | null>(null);
   const [addingToPlan, setAddingToPlan] = useState(false);
   const [addedToPlan, setAddedToPlan] = useState(false);
-
-  // Une seule clé à la fois : évite qu'un double appui déclenche deux
-  // résolutions concurrentes vers deux fiches différentes.
-  const [resolvingKey, setResolvingKey] = useState<string | null>(null);
 
   /**
    * Le mode cuisine est une route : la session (recette, étapes cochées) est
@@ -114,11 +123,15 @@ export function RecipeDetailView({
    * a été vu — et un appui l'enregistre sur la variante, pour toujours.
    */
   const [reference, setReference] = useState<Reference | null>(null);
+  /** The cupboards, for the deadlines only: without them the rows simply say less. */
+  const [stock, setStock] = useState<InventoryIngredient[]>([]);
   const [correcting, setCorrecting] = useState<{
     key: string;
+    label: string;
     itemId: string;
     options: Array<{ value: ProductCutValue; label: string }>;
   } | null>(null);
+  const [picked, setPicked] = useState<ProductCutValue | null>(null);
   const [correctionBusy, setCorrectionBusy] = useState(false);
   /** Clé d'inventaire → libellé retenu, pour dire ce qui vient d'être appris. */
   const [learned, setLearned] = useState<Record<string, string>>({});
@@ -135,6 +148,13 @@ export function RecipeDetailView({
       })
       .catch(() => undefined);
 
+    api
+      .inventory()
+      .then(({ ingredients }) => {
+        if (!cancelled) setStock(ingredients);
+      })
+      .catch(() => undefined);
+
     return () => {
       cancelled = true;
     };
@@ -148,14 +168,16 @@ export function RecipeDetailView({
   );
 
   /** Ouvre le choix : les découpes plausibles pour CET aliment, telles que le serveur les connaît. */
-  async function openCorrection(key: string) {
+  async function openCorrection(key: string, label: string) {
     setCorrectionBusy(true);
     try {
       const { id } = await api.stockItemIdForIngredient(key);
       const item = await api.stockItem(id);
 
+      setPicked(null);
       setCorrecting({
         key,
+        label,
         itemId: id,
         options: (reference?.productCuts ?? []).filter(
           (option) =>
@@ -163,12 +185,7 @@ export function RecipeDetailView({
         ),
       });
     } catch (exception) {
-      Alert.alert(
-        'Correction impossible',
-        exception instanceof ApiError || exception instanceof Error
-          ? exception.message
-          : 'Impossible d\'ouvrir cet aliment.',
-      );
+      notifyFailure(loadFailureText(exception));
     } finally {
       setCorrectionBusy(false);
     }
@@ -183,12 +200,7 @@ export function RecipeDetailView({
       setLearned((current) => ({ ...current, [correcting.key]: label }));
       setCorrecting(null);
     } catch (exception) {
-      Alert.alert(
-        'Correction impossible',
-        exception instanceof ApiError || exception instanceof Error
-          ? exception.message
-          : 'Impossible d\'enregistrer cette découpe.',
-      );
+      notifyFailure(loadFailureText(exception));
     } finally {
       setCorrectionBusy(false);
     }
@@ -208,7 +220,6 @@ export function RecipeDetailView({
   );
 
   const confirmed = confirmation !== undefined;
-  const presentation = feasibilityPresentation[plan.status] ?? feasibilityPresentation.ready;
   // Ces trois états ne se lisent jamais comme sûrs : mieux vaut ne pas confirmer
   // que de laisser croire qu'une composition inconnue ou un aliment introuvable
   // ne change rien.
@@ -250,16 +261,7 @@ export function RecipeDetailView({
       return;
     }
 
-    const summary = lines.map((line) => `• ${line.quantity} ${line.unit} de ${line.label}`).join('\n');
-
-    Alert.alert(
-      'Retirer du stock ?',
-      `Les quantités suivantes seront déduites :\n\n${summary}\n\nLes lots qui périment le plus tôt sont utilisés en premier, et les paquets déjà entamés avant les paquets fermés.`,
-      [
-        { text: 'Annuler', style: 'cancel' },
-        { text: 'Confirmer', onPress: () => applyConsumption(lines) },
-      ],
-    );
+    setConfirming(lines);
   }
 
   async function applyConsumption(lines: ConsumptionLine[]) {
@@ -274,20 +276,15 @@ export function RecipeDetailView({
         lines,
         savedId !== null ? { savedId } : { recipe },
         mealPlanEntryId,
+        wasDinner(dinner, new Date()),
       );
       onConfirmed(result);
+      setConfirming(null);
 
-      const detail = result.lines
-        // Un pot d'épice se dit à son niveau : « 0.188 piece » ne parlerait à personne.
-        .map(confirmationLineText)
-        .join('\n');
-
-      Alert.alert(result.replayed ? 'Déjà retiré du stock' : 'Stock mis à jour', detail, [
-        { text: 'Voir mon stock', onPress: () => router.replace('/(tabs)') },
-        { text: 'Rester ici', style: 'cancel' },
-      ]);
+      notify(result.replayed ? "C'était déjà noté" : 'Vos placards sont à jour');
     } catch (exception) {
-      setError(exception instanceof Error ? exception.message : 'Déduction impossible.');
+      setConfirming(null);
+      setError(loadFailureText(exception));
     } finally {
       setBusy(false);
     }
@@ -306,8 +303,9 @@ export function RecipeDetailView({
         })),
       );
       setAddedToList(true);
+      notify('Ajouté à votre liste de courses');
     } catch (exception) {
-      setError(exception instanceof Error ? exception.message : 'Ajout à la liste de courses impossible.');
+      notifyFailure(loadFailureText(exception));
     } finally {
       setAddingToList(false);
     }
@@ -316,7 +314,6 @@ export function RecipeDetailView({
   /** Une réservation souple, jamais une déduction : rien n'est retiré du stock avant une vraie préparation. */
   async function addToMealPlan() {
     if (null === planDate || null === planSlot) {
-      setError('Choisissez une date et un moment de la journée.');
       return;
     }
 
@@ -330,8 +327,9 @@ export function RecipeDetailView({
       );
       setAddedToPlan(true);
       setPlanningOpen(false);
+      notify('Ce repas est prévu');
     } catch (exception) {
-      setError(exception instanceof Error ? exception.message : 'Ajout au plan de repas impossible.');
+      notifyFailure(loadFailureText(exception));
     } finally {
       setAddingToPlan(false);
     }
@@ -352,7 +350,7 @@ export function RecipeDetailView({
       );
       await Share.share({ message: prompt });
     } catch (exception) {
-      setError(exception instanceof Error ? exception.message : "L'envoi a échoué. Réessayez.");
+      notifyFailure(loadFailureText(exception));
     } finally {
       setSendingOut(false);
     }
@@ -381,12 +379,14 @@ export function RecipeDetailView({
       if (savedId === null) {
         const saved = await api.saveRecipe(recipe);
         onSavedChange(saved.id);
+        notify('Gardée dans vos recettes');
       } else {
         await api.deleteSavedRecipe(savedId);
         onSavedChange(null);
+        notify('Retirée de vos recettes');
       }
     } catch (exception) {
-      setError(exception instanceof Error ? exception.message : 'Enregistrement impossible.');
+      notifyFailure(loadFailureText(exception));
     } finally {
       setSaving(false);
     }
@@ -394,346 +394,325 @@ export function RecipeDetailView({
 
   /** Ouvre la fiche du lot le plus urgent de cet aliment — le stock a pu changer depuis la génération. */
   async function openIngredient(key: string) {
-    setResolvingKey(key);
     try {
       const { id } = await api.stockItemIdForIngredient(key);
       router.push(`/item/${id}`);
     } catch (exception) {
-      Alert.alert(
-        'Aliment introuvable',
-        exception instanceof ApiError || exception instanceof Error
-          ? exception.message
-          : 'Impossible d\'ouvrir la fiche de cet aliment.',
-      );
-    } finally {
-      setResolvingKey(null);
+      notifyFailure(loadFailureText(exception));
     }
   }
+
+  const forbidden = 'incompatible' === plan.status;
+  const risky = 'safety_unknown' === plan.status;
+
+  // A danger is read before the stove is lit, whoever said « On fait ça ».
+  const started = useRef(false);
+  useEffect(() => {
+    if (!start || started.current || forbidden || risky || 0 === steps.length) return;
+    started.current = true;
+    void startCooking();
+  });
+
+  const dates = useMemo(() => new Map(datedFoods(stock, new Date()).map((food) => [food.key, food])), [stock]);
+
+  const back = () => (router.canGoBack() ? router.back() : router.replace('/today'));
+  const hero = <HeroPlate ground={ground} {...plateFor(recipe)} />;
+  const top = <TopBar onPress={back} />;
+
+  if (forbidden) {
+    return (
+      <Screen ground={ground} hero={hero} top={top} zone={<BigTitle ground={ground}>{recipe.recipeName}</BigTitle>}>
+        <Notice>{plan.reason ?? 'Cette recette contient un aliment que votre foyer ne mange plus.'}</Notice>
+        <Text style={[type.body, styles.ink]}>Je ne la proposerai pas, et je ne toucherai pas à vos placards.</Text>
+        <View style={styles.push} />
+        <Button label="Trouver un autre plat" onPress={() => router.push('/cook')} />
+        {savedId !== null ? (
+          <Button label="La retirer de mes recettes" kind="loss" onPress={() => void toggleSaved()} loading={saving} />
+        ) : null}
+      </Screen>
+    );
+  }
+
+  if (risky && !riskRead) {
+    return (
+      <Screen ground={ground} hero={hero} top={top} zone={<BigTitle ground={ground}>{recipe.recipeName}</BigTitle>}>
+        <Notice>{plan.reason ?? "Je ne peux pas vous garantir l'absence de ce qui vous est interdit."}</Notice>
+        <Text style={[type.body, styles.ink]}>
+          {"C'est une allergie stricte. Lisez les étiquettes avant de cuisiner, ou choisissez un autre plat."}
+        </Text>
+        {plan.lines
+          .filter((line) => 'safety_unknown' === line.status)
+          .map((line) => (
+            <FoodRow
+              key={line.key}
+              food={artFor(line.label)}
+              title={line.label}
+              trailing="à vérifier"
+              pressing
+              onPress={() => void openIngredient(line.key)}
+            />
+          ))}
+        <View style={styles.push} />
+        <Button label="Choisir un autre plat" onPress={back} />
+        <Button label="Voir quand même la recette" kind="quiet" onPress={() => setRiskRead(true)} />
+      </Screen>
+    );
+  }
+
+  const serves = `pour ${recipe.servings} ${recipe.servings > 1 ? 'personnes' : 'personne'}`;
+  const tools = (recipe.utensils ?? []).join(', ');
+  const cook = steps.length > 0 ? (
+    <Button
+      label="On fait ça"
+      loading={openingCook}
+      onPress={() => void startCooking()}
+      hint="Passer en mode cuisine : une étape à la fois, écran allumé"
+    />
+  ) : null;
 
   return (
     // Les champs de quantité sont en bas de page, et le clavier les couvrait :
     // on corrigeait « 250 » en « 180 » sans voir ce qu'on tapait.
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.select({ ios: 'padding', default: undefined })}
-    >
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-      <ErrorBanner message={error} />
+    <KeyboardAvoidingView style={styles.flex} behavior={Platform.select({ ios: 'padding', default: undefined })}>
+      <Screen
+        ground={ground}
+        hero={hero}
+        top={top}
+        zone={
+          <>
+            <BigTitle ground={ground}>{recipe.recipeName}</BigTitle>
+            <Lead ground={ground}>
+              {`${recipe.preparationTime} minutes, ${serves}.${tools ? ` ${tools.charAt(0).toUpperCase()}${tools.slice(1)}.` : ''}`}
+            </Lead>
+          </>
+        }
+      >
+        {/* Les minuteurs qui tournent restent à portée de vue, d'une recette à l'autre. */}
+        {timers.length > 0 ? <TimerTray /> : null}
+        {null !== error ? <Notice>{error}</Notice> : null}
+        {blocked ? <Notice>{plan.reason ?? 'Vérifiez les aliments de cette recette avant de cuisiner.'}</Notice> : null}
 
-      {/* Les minuteurs qui tournent restent à portée de vue, d'une recette à l'autre. */}
-      {timers.length > 0 ? <TimerTray /> : null}
-
-      <Badge label={presentation.label} level={presentation.level} />
-      <Text style={[text.display, styles.title]}>{recipe.recipeName}</Text>
-      <Text style={[text.bodyMuted, styles.summary]}>{recipe.summary}</Text>
-      <View style={styles.metaRow}>
-        <Text style={styles.meta}>{recipe.preparationTime} min</Text>
-        <Text style={styles.meta}>
-          {recipe.servings} {recipe.servings > 1 ? 'personnes' : 'personne'}
-        </Text>
-        {recipe.includesSideDish ? <Text style={styles.meta}>avec accompagnement</Text> : null}
-      </View>
-
-      {/* « Préparation » était la sixième rubrique, sous le badge, le résumé,
-          les métadonnées, les ustensiles, deux boutons et leurs textes d'aide,
-          les ingrédients, les manquants et les adaptations — un défilement à
-          refaire à chaque ouverture, alors que c'est la seule chose dont on ait
-          besoin une fois devant les plaques. On y entre d'ici. */}
-      {steps.length > 0 ? (
-        <Button
-          label="Passer en mode cuisine"
-          icon="chef-hat"
-          loading={openingCook}
-          onPress={() => void startCooking()}
-          hint="Grandes étapes à cocher, écran qui reste allumé"
-          style={styles.cookMode}
-        />
-      ) : null}
-
-      {recipe.utensils && recipe.utensils.length > 0 ? (
-        <>
-          <SectionTitle>Ustensiles</SectionTitle>
-          <Text style={text.small}>{recipe.utensils.join(' · ')}</Text>
-        </>
-      ) : null}
-
-      {/* L'état « enregistrée » était rendu en variante ghost — sans bordure ni
-          fond, il se lisait comme une phrase et non comme un bouton, si bien que
-          rien ne distinguait une recette conservée d'une qui ne l'était pas. */}
-      <Button
-        label={savedId === null ? 'Enregistrer cette recette' : 'Enregistrée — retirer'}
-        variant="secondary"
-        icon={savedId === null ? 'content-save-outline' : 'check'}
-        onPress={toggleSaved}
-        loading={saving}
-        style={[styles.save, savedId !== null && styles.saved]}
-      />
-      <Text style={styles.help}>
-        {savedId === null
-          ? 'Conservée sur le serveur, elle reste accessible à tout le foyer, même après avoir quitté cet écran.'
-          : 'Enregistrée et visible par tout le foyer : chacun la retrouve dans « Mes recettes », depuis l\'onglet Cuisiner.'}
-      </Text>
-
-      {undefined === mealPlanEntryId ? (
-        <>
+        {cook}
+        <Pair>
           <Button
-            label={addedToPlan ? 'Ajoutée à votre plan de repas' : 'Ajouter à mon plan de repas'}
-            variant="secondary"
-            icon={addedToPlan ? 'check' : 'calendar-blank-outline'}
-            onPress={() => setPlanningOpen((current) => !current)}
-            disabled={addedToPlan}
-            style={styles.save}
+            label={savedId === null ? 'Garder' : 'Gardée'}
+            kind="quiet"
+            picto={savedId === null ? 'heart' : 'check'}
+            onPress={() => void toggleSaved()}
+            loading={saving}
+            hint={savedId === null ? 'Tout le foyer la retrouve dans « Mes recettes »' : 'La retire de « Mes recettes »'}
           />
-          {planningOpen ? (
-            <Card style={styles.planCard}>
-              <DateField label="Date du repas" value={planDate} onChange={setPlanDate} />
-              <Text style={styles.fieldLabel}>Moment de la journée</Text>
-              <View style={styles.chips}>
-                {mealSlotOptions.map((option) => (
-                  <Chip
-                    key={option.value}
-                    label={option.label}
-                    selected={planSlot === option.value}
-                    onPress={() => setPlanSlot(option.value)}
-                  />
-                ))}
-              </View>
-              <Button
-                label="Ajouter au plan"
-                onPress={addToMealPlan}
-                loading={addingToPlan}
-                style={styles.spaced}
-              />
-            </Card>
-          ) : null}
-        </>
-      ) : null}
-
-      <Button
-        label="Modifier avec un autre assistant"
-        variant="secondary"
-        icon="share-variant-outline"
-        onPress={sendOutForChanges}
-        loading={sendingOut}
-        disabled={sendingOut}
-        hint="Partage cette recette et votre stock, à coller dans un autre assistant"
-        style={styles.save}
-      />
-      <Text style={styles.help}>
-        Rapportez la version modifiée avec « Importer une recette », dans l'onglet Cuisiner :
-        elle s'ajoute à vos recettes, celle-ci reste telle quelle.
-      </Text>
-
-      {spiceLines.length > 0 ? (
-        <View testID="spiceSection">
-          <SectionTitle>Épices du plat</SectionTitle>
-          {spiceLines.map((line, position) => (
-            <View key={`spice-${position}`} style={styles.spiceRow}>
-              <View style={styles.spiceHead}>
-                <Text style={[text.subheading, styles.flex]}>{line.label}</Text>
-                <Text style={text.dataStrong}>{line.dose}</Text>
-              </View>
-              <Text style={text.small}>
-                {[line.moment, line.technique].filter((part) => part !== null).join(' · ')}
-              </Text>
-              {line.stock !== null ? (
-                <Text style={[text.small, line.stock === 'Pas dans le stock' && styles.spiceMissing]}>
-                  {line.stock === 'Pas dans le stock' ? line.stock : `En stock : ${line.stock}`}
-                </Text>
-              ) : null}
-              {line.substitute !== null ? <Text style={text.small}>{line.substitute}</Text> : null}
-              {line.pairsWith.length > 0 ? (
-                <Text style={text.small}>Va bien avec : {line.pairsWith.join(', ')}</Text>
-              ) : null}
-            </View>
-          ))}
-        </View>
-      ) : null}
-
-      <SectionTitle>Depuis votre stock</SectionTitle>
-      {recipe.ingredientsFromInventory.map((ingredient, position) => {
-        const key = ingredient.key;
-        const assumed =
-          undefined !== key && undefined !== ingredient.assumedCut && 'none' !== ingredient.assumedCut
-            ? cutLabels.get(ingredient.assumedCut)
-            : undefined;
-
-        return (
-          <View key={`inv-${position}`}>
-            <IngredientRow
-              ingredient={ingredient}
-              onOpen={openIngredient}
-              resolving={undefined !== key && key === resolvingKey}
-            />
-
-            {/* La supposition du modèle, montrée là où elle se dément. Une fois
-                corrigée, la variante s'en souvient et toutes les recettes
-                suivantes la connaîtront. */}
-            {undefined !== key && undefined !== learned[key] ? (
-              <Text style={styles.assumption}>Découpe enregistrée : {learned[key]}.</Text>
-            ) : undefined !== assumed && undefined !== key ? (
-              <Pressable
-                onPress={() => openCorrection(key)}
-                disabled={correctionBusy}
-                // Une ligne de 13 px sans marge : la cible la plus fine de
-                // l'application, pour le geste qui apprend une découpe au foyer
-                // une fois pour toutes.
-                hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
-                accessibilityRole="button"
-                accessibilityLabel={`Forme supposée : ${assumed}`}
-                accessibilityHint="Corrige la découpe de cet aliment, une fois pour toutes"
-              >
-                <Text style={styles.assumption}>
-                  Forme supposée : {assumed.toLowerCase()} — <Text style={styles.assumptionAction}>corriger</Text>
-                </Text>
-              </Pressable>
-            ) : null}
-
-            {undefined !== key && correcting?.key === key ? (
-              <Card style={styles.correctionCard}>
-                <Text style={text.small}>Sous quelle forme l'avez-vous réellement ?</Text>
-                <View style={styles.correctionChips}>
-                  {correcting.options.map((option) => (
-                    <Chip
-                      key={option.value}
-                      label={option.label}
-                      selected={false}
-                      onPress={() => applyCorrection(option.value, option.label)}
-                    />
-                  ))}
-                </View>
-                <Text style={[text.small, styles.correctionHint]}>
-                  L'application s'en souviendra : cet aliment gardera cette forme.
-                </Text>
-              </Card>
-            ) : null}
-          </View>
-        );
-      })}
-
-      {recipe.missingIngredients.length > 0 ? (
-        <>
-          <SectionTitle>À compléter</SectionTitle>
-          {recipe.missingIngredients.map((ingredient, position) => (
-            <IngredientRow key={`missing-${position}`} ingredient={ingredient} missing />
-          ))}
-          <Button
-            label={addedToList ? 'Ajoutés à la liste de courses' : 'Ajouter à la liste de courses'}
-            variant="secondary"
-            icon={addedToList ? 'check' : 'format-list-checks'}
-            onPress={addMissingToList}
-            loading={addingToList}
-            disabled={addedToList}
-            style={styles.addToList}
-          />
-        </>
-      ) : null}
-
-      {recipe.substitutions.length > 0 ? (
-        <>
-          <SectionTitle>Adaptations</SectionTitle>
-          {recipe.substitutions.map((substitution, position) => (
-            <Card key={`sub-${position}`} style={styles.substitutionCard}>
-              <Text style={text.subheading}>
-                {substitution.original} → {substitution.replacedBy}
-              </Text>
-              <Text style={[text.small, styles.substitutionReason]}>{substitution.reason}</Text>
-            </Card>
-          ))}
-        </>
-      ) : null}
-
-      {/* Une préparation est une vraie séquence : le numéro y porte une
-          information — l'ordre — et non une décoration. Il est composé dans la
-          voix machine, en retrait, pour ne pas concurrencer l'instruction. */}
-      <SectionTitle>Préparation</SectionTitle>
-      {steps.map((step, position) => (
-        <View key={`step-${position}`} style={styles.step}>
-          <Text style={styles.stepNumber}>{String(position + 1).padStart(2, '0')}</Text>
-          <Text style={[text.body, styles.flex]}>{step.text}</Text>
-        </View>
-      ))}
-
-      <SectionTitle>Déduction du stock</SectionTitle>
-      {blocked ? (
-        <Text style={styles.warning}>
-          {plan.reason ?? 'Cette recette ne peut pas être confirmée en toute sécurité pour le moment.'}
-        </Text>
-      ) : null}
-      {recipe.stockConsumptionProposal.length === 0 ? (
-        // Not "consumes nothing": an imported recipe may use stock foods whose
-        // deduction could not be tied to a lot, and was dropped on import.
-        <Text style={styles.help}>Rien à retirer automatiquement de votre stock pour cette recette.</Text>
-      ) : (
-        <Card>
-          <Text style={styles.help}>
-            Ajustez chaque quantité si vous en avez utilisé plus ou moins. À zéro, l'ingrédient
-            n'est pas déduit.
-          </Text>
-
-          {recipe.stockConsumptionProposal.map((line) => (
-            <View key={`prop-${line.key}`} style={styles.proposalRow}>
-              <Pressable
-                style={styles.flex}
-                onPress={() => openIngredient(line.key)}
-                disabled={resolvingKey === line.key}
-                accessibilityRole="button"
-                accessibilityLabel={line.label}
-                accessibilityHint="Ouvre la fiche de cet aliment"
-              >
-                <Text style={text.body}>{line.label}</Text>
-                {parseQuantity(amounts[line.key]) !== line.quantity ? (
-                  <Text style={[text.data, styles.proposalOriginal]}>
-                    recette : {line.quantity} {line.unit}
-                  </Text>
-                ) : null}
-              </Pressable>
-              <TextInput
-                value={amounts[line.key] ?? ''}
-                onChangeText={(value) =>
-                  setAmounts((current) => ({ ...current, [line.key]: value }))
-                }
-                keyboardType="decimal-pad"
-                editable={!confirmed}
-                selectTextOnFocus={!confirmed}
-                style={[styles.amountInput, confirmed && styles.amountLocked]}
-              />
-              <Text style={styles.proposalUnit}>{line.unit}</Text>
-            </View>
-          ))}
-
-          {!confirmed ? (
+          {undefined === mealPlanEntryId ? (
             <Button
-              label="Revenir aux quantités de la recette"
-              variant="ghost"
-              onPress={resetAmounts}
-              style={styles.reset}
+              label={addedToPlan ? 'Prévu' : 'Prévoir'}
+              kind="quiet"
+              picto={addedToPlan ? 'check' : undefined}
+              disabled={addedToPlan}
+              onPress={() => setPlanningOpen(true)}
             />
           ) : null}
+        </Pair>
 
-          <Text style={styles.help}>
-            Les lots qui périment le plus tôt sont utilisés en premier, et les paquets déjà
-            entamés avant les paquets fermés. Le retrait est appliqué en une seule fois : si
-            le stock a changé entre-temps, rien n'est déduit.
-          </Text>
+        {recipe.summary ? <Text style={[type.body, styles.ink]}>{recipe.summary}</Text> : null}
 
-          {confirmation?.lines.some((line) => line.quantityWasEstimated) ? (
-            <Text style={styles.warning}>
-              Une des quantités retirées était estimée, pas mesurée. Vérifiez ce qu'il reste
-              réellement après le repas.
+        {recipe.ingredientsFromInventory.length > 0 ? <SectionTitle>Dans vos placards</SectionTitle> : null}
+        {recipe.ingredientsFromInventory.map((ingredient, position) => {
+          const { key, label, quantity, unit, essential, assumedCut } = ingredient;
+          const dated = undefined === key ? undefined : dates.get(key);
+          const assumed = undefined !== assumedCut && 'none' !== assumedCut ? cutLabels.get(assumedCut) : undefined;
+          const known = undefined === key ? undefined : learned[key];
+          const canCorrect = undefined !== key && undefined === known && undefined !== assumed;
+          const detail = [
+            dated && dated.days < 7 ? whenText(dated.days, dated.useBy) : null,
+            essential ? null : 'facultatif',
+            known ? `${inSentence(known)}, c'est noté` : assumed ? `${inSentence(assumed)} je suppose` : null,
+          ]
+            .filter(Boolean)
+            .join(', ');
+
+          return (
+            <FoodRow
+              key={`inv-${position}`}
+              food={artFor(label)}
+              title={label}
+              detail={detail || undefined}
+              // La supposition du modèle, montrée là où elle se dément. Une fois
+              // corrigée, la variante s'en souvient et toutes les recettes
+              // suivantes la connaîtront.
+              action={canCorrect ? 'Corriger' : undefined}
+              trailing={quantityText(quantity, unit)}
+              onPress={
+                undefined === key
+                  ? undefined
+                  : canCorrect
+                    ? () => {
+                        if (!correctionBusy) void openCorrection(key, label);
+                      }
+                    : () => void openIngredient(key)
+              }
+            />
+          );
+        })}
+
+        {spiceLines.length > 0 ? (
+          <View testID="spiceSection" style={styles.group}>
+            <SectionTitle>Les épices</SectionTitle>
+            {spiceLines.map((line, position) => (
+              <View key={`spice-${position}`}>
+                <FoodRow
+                  food="spice"
+                  title={line.label}
+                  detail={[line.moment, line.technique, null === line.stock ? null : 'Pas dans le stock' === line.stock ? "Vous n'en avez pas" : `Pot : ${line.stock.toLowerCase()}`]
+                    .filter(Boolean)
+                    .join('. ')}
+                  trailing={line.dose || undefined}
+                />
+                {line.substitute !== null ? <Text style={[type.small, styles.muted]}>{line.substitute}</Text> : null}
+                {line.pairsWith.length > 0 ? (
+                  <Text style={[type.small, styles.muted]}>Va bien avec : {line.pairsWith.join(', ')}</Text>
+                ) : null}
+              </View>
+            ))}
+          </View>
+        ) : null}
+
+        {recipe.missingIngredients.length > 0 ? (
+          <>
+            <SectionTitle>Il vous manque</SectionTitle>
+            {recipe.missingIngredients.map((ingredient, position) => (
+              <FoodRow
+                key={`missing-${position}`}
+                food={artFor(ingredient.label)}
+                title={ingredient.label}
+                detail={ingredient.essential ? undefined : 'facultatif'}
+                trailing={quantityText(ingredient.quantity, ingredient.unit)}
+              />
+            ))}
+            <Button
+              label={addedToList ? 'Sur votre liste' : 'Mettre sur la liste'}
+              kind="quiet"
+              picto={addedToList ? 'check' : undefined}
+              onPress={() => void addMissingToList()}
+              loading={addingToList}
+              disabled={addedToList}
+            />
+          </>
+        ) : null}
+
+        {recipe.substitutions.length > 0 ? (
+          <>
+            <SectionTitle>{"J'ai adapté"}</SectionTitle>
+            {recipe.substitutions.map(({ original, replacedBy, reason }, position) => (
+              <Text key={`sub-${position}`} style={[type.body, styles.ink]}>
+                {replacedBy} au lieu de {inSentence(original)}. {reason}
+              </Text>
+            ))}
+          </>
+        ) : null}
+
+        <SectionTitle>Comment on fait</SectionTitle>
+        {steps.map((step, position) => (
+          <View key={`step-${position}`} style={styles.step} accessible accessibilityLabel={`Étape ${position + 1}. ${step.text}`}>
+            <View style={styles.stepNumber}>
+              <Text style={[type.label, styles.stepNumberText]}>{position + 1}</Text>
+            </View>
+            <Text style={[type.body, styles.ink, styles.stepText]}>{step.text}</Text>
+          </View>
+        ))}
+        {cook}
+        <TextLink label={sendingOut ? 'Envoi…' : 'Faire modifier par un autre assistant'} onPress={() => void (sendingOut || sendOutForChanges())} />
+
+        <SectionTitle>Une fois à table</SectionTitle>
+        {recipe.stockConsumptionProposal.length === 0 ? (
+          // Not "consumes nothing": an imported recipe may use stock foods whose
+          // deduction could not be tied to a lot, and was dropped on import.
+          <Text style={[type.body, styles.ink]}>Rien à retirer tout seul de vos placards pour cette recette.</Text>
+        ) : (
+          <>
+            <Text style={[type.body, styles.ink]}>
+              {confirmed
+                ? "C'est noté, vos placards sont à jour :"
+                : 'Dites-moi ce que vous avez vraiment utilisé. À zéro, je ne retire rien.'}
             </Text>
-          ) : null}
 
-          <Button
-            label={confirmed ? 'Déjà retiré du stock' : 'Retirer ces quantités du stock'}
-            onPress={askConfirmation}
-            loading={busy}
-            disabled={confirmed || blocked}
-            style={styles.confirm}
-          />
-        </Card>
-      )}
-      </ScrollView>
+            {confirmed && undefined !== confirmation
+              ? confirmation.lines.map((line, position) => (
+                  <Text key={`done-${position}`} style={[type.label, styles.ink]}>
+                    {confirmationLineText(line)}
+                  </Text>
+                ))
+              : recipe.stockConsumptionProposal.map((line) => (
+                  <View key={`prop-${line.key}`} style={styles.amountRow}>
+                    <Text style={[type.row, styles.ink, styles.flex]}>{line.label}</Text>
+                    <TextInput
+                      value={amounts[line.key] ?? ''}
+                      onChangeText={(value) => setAmounts((current) => ({ ...current, [line.key]: value }))}
+                      keyboardType="decimal-pad"
+                      selectTextOnFocus
+                      accessibilityLabel={`Quantité utilisée, ${line.label}`}
+                      style={styles.amount}
+                    />
+                    <Text style={[type.label, styles.muted, styles.unit]}>{'piece' === line.unit ? '' : line.unit}</Text>
+                  </View>
+                ))}
+
+            {confirmation?.lines.some((line) => line.quantityWasEstimated) ? (
+              <Notice>{"Une des quantités était estimée, pas mesurée. Vérifiez ce qu'il reste après le repas."}</Notice>
+            ) : null}
+
+            {confirmed ? (
+              <Button label="Voir mes placards" kind="quiet" onPress={() => router.navigate('/(tabs)')} />
+            ) : (
+              <>
+                <Button label="Retirer de mes placards" kind="quiet" onPress={askConfirmation} loading={busy} disabled={blocked} />
+                <TextLink label="Revenir aux quantités de la recette" onPress={resetAmounts} />
+              </>
+            )}
+          </>
+        )}
+      </Screen>
+
+      <Dialog visible={null !== confirming} title="Retirer de vos placards ?" onDismiss={() => setConfirming(null)}>
+        <Text style={[type.body, styles.ink]}>
+          {(confirming ?? []).map((line) => `${line.label} : ${quantityText(line.quantity, line.unit)}`).join('\n')}
+        </Text>
+        <Text style={[type.small, styles.muted]}>
+          {"Ce qui périme en premier part en premier, et les paquets entamés avant les autres. Si vos placards ont changé entre-temps, rien n'est retiré."}
+        </Text>
+        <Button label="Retirer" onPress={() => void applyConsumption(confirming ?? [])} loading={busy} />
+        <Button label="Pas maintenant" kind="quiet" onPress={() => setConfirming(null)} />
+      </Dialog>
+
+      <Dialog visible={planningOpen} title="Prévoir ce plat" onDismiss={() => setPlanningOpen(false)}>
+        <Text style={[type.label, styles.ink]}>Quel jour ?</Text>
+        <DayChoices value={planDate} onChange={setPlanDate} />
+        <Text style={[type.label, styles.ink]}>À quel moment ?</Text>
+        <Choices options={mealSlotOptions} selected={null === planSlot ? [] : [planSlot]} onPress={setPlanSlot} />
+        <Button
+          label="Prévoir ce repas"
+          onPress={() => void addToMealPlan()}
+          loading={addingToPlan}
+          disabled={null === planDate || null === planSlot}
+        />
+      </Dialog>
+
+      <Dialog
+        visible={null !== correcting}
+        title={`${correcting?.label ?? ''} : sous quelle forme ?`}
+        onDismiss={() => setCorrecting(null)}
+      >
+        <Lead ground="white">{"La cuisson en dépend. Je m'en souviendrai la prochaine fois."}</Lead>
+        <Choices options={correcting?.options ?? []} selected={null === picked ? [] : [picked]} onPress={setPicked} />
+        <Button
+          label="Enregistrer"
+          disabled={null === picked}
+          loading={correctionBusy}
+          onPress={() => {
+            const option = correcting?.options.find(({ value }) => value === picked);
+            if (option) void applyCorrection(option.value, option.label);
+          }}
+        />
+      </Dialog>
     </KeyboardAvoidingView>
   );
 }
@@ -749,132 +728,36 @@ function parseQuantity(raw: string | undefined): number | null {
   return Number.isFinite(value) && value >= 0 ? Math.round(value * 1000) / 1000 : null;
 }
 
-function IngredientRow({
-  ingredient,
-  missing = false,
-  onOpen,
-  resolving = false,
-}: {
-  ingredient: RecipeIngredient;
-  missing?: boolean;
-  /** Absent pour les ingrédients manquants : ils n'ont pas de `key`, donc rien à ouvrir. */
-  onOpen?: (key: string) => void;
-  resolving?: boolean;
-}) {
-  const label = (
-    <Text style={[styles.ingredientLabel, missing && styles.ingredientMissing]}>
-      {ingredient.label}
-      {!ingredient.essential ? ' (facultatif)' : ''}
-    </Text>
-  );
-
-  return (
-    <View style={styles.ingredient}>
-      {undefined !== ingredient.key && undefined !== onOpen ? (
-        <Pressable
-          style={styles.flex}
-          onPress={() => onOpen(ingredient.key as string)}
-          disabled={resolving}
-          accessibilityRole="button"
-          accessibilityLabel={ingredient.label}
-          accessibilityHint="Ouvre la fiche de cet aliment"
-        >
-          {label}
-        </Pressable>
-      ) : (
-        label
-      )}
-      <Text style={styles.ingredientQuantity}>
-        {ingredient.quantity} {ingredient.unit}
-      </Text>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  container: { padding: spacing.xl, paddingBottom: spacing.xxl * 2 },
   flex: { flex: 1 },
-  title: { marginTop: spacing.md },
-  summary: { marginTop: spacing.sm },
-  metaRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.lg,
-    marginTop: spacing.lg,
-    paddingTop: spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-  },
-  meta: { fontFamily: font.monoMedium, fontSize: 11, lineHeight: 15, color: colors.ink },
-  cookMode: { marginTop: spacing.lg },
-  save: { marginTop: spacing.lg },
-  saved: { backgroundColor: colors.surfaceSunk },
-  planCard: { marginTop: spacing.md },
-  spiceRow: {
-    paddingVertical: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-    gap: 2,
-  },
-  spiceHead: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.md },
-  spiceMissing: { color: colors.ink, fontFamily: font.sansSemiBold },
-  fieldLabel: { ...text.label, marginTop: spacing.md },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', marginTop: spacing.sm },
-  spaced: { marginTop: spacing.md },
-  ingredient: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: spacing.md,
-    paddingVertical: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  ingredientLabel: { ...text.body, flex: 1 },
-  ingredientMissing: { color: thermal.soon.line },
-  ingredientQuantity: { fontFamily: font.monoMedium, fontSize: 12, color: colors.ink },
-  assumption: { ...text.small, marginTop: -spacing.xs, marginBottom: spacing.sm },
-  assumptionAction: { fontFamily: font.monoMedium, color: colors.ink },
-  correctionCard: { marginBottom: spacing.md },
-  correctionChips: { flexDirection: 'row', flexWrap: 'wrap', marginTop: spacing.sm },
-  correctionHint: { marginTop: spacing.xs },
-  addToList: { marginTop: spacing.md },
-  substitutionCard: { marginBottom: spacing.sm },
-  substitutionReason: { marginTop: spacing.xs },
-  step: { flexDirection: 'row', gap: spacing.md, marginBottom: spacing.lg },
+  ink: { color: palette.ink },
+  muted: { color: palette.muted },
+  push: { flexGrow: 1 },
+  group: { gap: 14 },
+
+  step: { flexDirection: 'row', gap: 14 },
   stepNumber: {
-    fontFamily: font.monoMedium,
-    fontSize: 12,
-    lineHeight: 22,
-    color: colors.inkMuted,
-    width: 22,
-  },
-  proposalRow: {
-    flexDirection: 'row',
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: 'center',
-    gap: spacing.sm,
-    paddingVertical: spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    justifyContent: 'center',
+    backgroundColor: palette.ink,
   },
-  proposalOriginal: { marginTop: 2 },
-  proposalUnit: { ...text.data, width: 36 },
-  amountInput: {
-    width: 76,
-    backgroundColor: colors.surfaceSunk,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.sm,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 8,
-    fontFamily: font.monoMedium,
-    fontSize: 14,
-    color: colors.ink,
+  stepNumberText: { color: palette.white },
+  stepText: { flex: 1, paddingTop: 4 },
+
+  amountRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  amount: {
+    width: 104,
+    minHeight: touch + 4,
+    paddingHorizontal: 12,
+    borderRadius: corner.field,
+    backgroundColor: palette.mist,
+    color: palette.ink,
+    fontFamily: face.semiBold,
+    fontSize: 20,
     textAlign: 'right',
   },
-  amountLocked: { color: colors.inkMuted, opacity: 0.7 },
-  reset: { marginTop: spacing.xs },
-  help: { ...text.small, marginTop: spacing.md },
-  warning: { ...text.small, color: thermal.soon.line, marginTop: spacing.md },
-  confirm: { marginTop: spacing.lg },
+  unit: { width: 58 },
 });

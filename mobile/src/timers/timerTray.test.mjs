@@ -508,14 +508,14 @@ test('les détecteurs de source répondent vrai sur ce qui existe déjà (témoi
   const detail = source('src/recipes/RecipeDetailView.tsx');
 
   assert.ok(hasJsx(detail, 'Button'), 'hasJsx ne voit pas <Button dans RecipeDetailView.tsx');
-  assert.ok(hasJsx(detail, 'ScrollView'), 'hasJsx ne voit pas <ScrollView dans RecipeDetailView.tsx');
+  assert.ok(hasJsx(detail, 'Screen'), 'hasJsx ne voit pas <Screen dans RecipeDetailView.tsx');
   assert.ok(importsFrom(detail, 'CookMode'), 'importsFrom ne voit pas l’import de CookMode dans RecipeDetailView.tsx');
 });
 
-test('le bouton « Passer en mode cuisine » ouvre la session et navigue vers /cooking/[sessionId]', () => {
+test('le bouton « On fait ça » ouvre la session et navigue vers /cooking/[sessionId]', () => {
   const detail = code(source('src/recipes/RecipeDetailView.tsx'));
 
-  assert.ok(detail.includes('Passer en mode cuisine'));
+  assert.ok(detail.includes('On fait ça'));
   assert.match(detail, /\b(?:openSession|sessionIdFor)\b/, 'RecipeDetailView ne crée ni ne reprend aucune session de cuisine');
   assert.match(
     detail,

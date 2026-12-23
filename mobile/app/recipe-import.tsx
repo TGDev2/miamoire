@@ -112,7 +112,7 @@ export default function RecipeImportScreen() {
         {/* A real sequence: each step needs the one before. */}
         <View style={styles.steps}>
           {[
-            'Dans Cuisiner, « Exporter vers un autre assistant » — ou, sur une recette, « Modifier avec un autre assistant ».',
+            'Dans « Mes envies », « Demander à un autre assistant » — ou, sur une recette, « Faire modifier par un autre assistant ».',
             "Dans l'assistant, copiez sa réponse : en entier, ou seulement la recette choisie avec son bloc de code.",
             'Collez-la ci-dessous : appui long dans le champ, puis « Coller ».',
           ].map((step, position) => (

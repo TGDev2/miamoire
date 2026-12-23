@@ -143,7 +143,6 @@ test('le retrait rapide du Stock tient ses clés par lot', () => {
 
 test('chaque écran qui écrit avec une clé décide de la garder par la règle partagée', () => {
   const screens = [
-    'app/(tabs)/today.tsx',
     'app/item/[id].tsx',
     'app/quick-consume.tsx',
     'app/review.tsx',

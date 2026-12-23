@@ -8,7 +8,7 @@ export const TABS = [
 export type TabRoute = (typeof TABS)[number]['route'];
 
 /** Screens that keep the bar without having a place in it: which tab they are reached from. */
-const PARENTS: Record<string, TabRoute> = { cook: 'today', profile: 'index' };
+const PARENTS: Record<string, TabRoute> = { profile: 'index' };
 
 /** The tab to light up for a route; `null` for the scanner, which the round button opens. */
 export function litTab(route: string): TabRoute | null {

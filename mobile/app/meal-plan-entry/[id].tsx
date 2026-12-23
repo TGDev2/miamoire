@@ -1,12 +1,11 @@
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
 
 import { api } from '../../src/api/client';
 import type { ConfirmationResponse, MealPlanEntry } from '../../src/api/types';
-import { Button, ErrorBanner, Loader } from '../../src/components/ui';
+import { loadFailureText } from '../../src/api/loadFailure';
+import { Breakdown, Waiting } from '../../src/design/states';
 import { RecipeDetailView } from '../../src/recipes/RecipeDetailView';
-import { spacing } from '../../src/theme';
 
 /**
  * Une proposition de Cuisiner ajoutée au plan de repas sans jamais avoir été
@@ -14,7 +13,8 @@ import { spacing } from '../../src/theme';
  * elle-même, pas ailleurs.
  */
 export default function MealPlanEntryScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
+  const { id, start } = useLocalSearchParams<{ id: string; start?: string }>();
 
   const [entry, setEntry] = useState<MealPlanEntry | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -26,7 +26,7 @@ export default function MealPlanEntryScreen() {
     try {
       setEntry(await api.mealPlanEntry(id));
     } catch (exception) {
-      setError(exception instanceof Error ? exception.message : 'Chargement impossible.');
+      setError(loadFailureText(exception));
     }
   }, [id]);
 
@@ -36,12 +36,14 @@ export default function MealPlanEntryScreen() {
 
   if (!entry || !entry.recipe || !entry.plan) {
     return error ? (
-      <View style={styles.failure}>
-        <ErrorBanner message={error} />
-        <Button label="Réessayer" onPress={() => void load()} />
-      </View>
+      <Breakdown
+        title="Impossible d'ouvrir ce repas"
+        message={error}
+        onBack={() => (router.canGoBack() ? router.back() : router.replace('/today'))}
+        onRetry={() => void load()}
+      />
     ) : (
-      <Loader />
+      <Waiting />
     );
   }
 
@@ -55,10 +57,8 @@ export default function MealPlanEntryScreen() {
       savedId={null}
       onSavedChange={() => {}}
       mealPlanEntryId={entry.id}
+      ground="yellow"
+      start={'1' === start}
     />
   );
 }
-
-const styles = StyleSheet.create({
-  failure: { padding: spacing.lg },
-});

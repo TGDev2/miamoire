@@ -1,9 +1,10 @@
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import React from 'react';
 
-import { EmptyState } from '../../src/components/ui';
+import { proposalGround } from '../../src/recipes/ideas';
 import { useRecipes } from '../../src/recipes/RecipeContext';
 import { RecipeDetailView } from '../../src/recipes/RecipeDetailView';
+import { RecipeGone } from '../../src/recipes/RecipeGone';
 
 /**
  * Une proposition de la dernière génération.
@@ -18,6 +19,7 @@ import { RecipeDetailView } from '../../src/recipes/RecipeDetailView';
  * déjà eu lieu.
  */
 export default function RecipeDetailScreen() {
+  const router = useRouter();
   const { index } = useLocalSearchParams<{ index: string }>();
   const {
     suggestion,
@@ -32,13 +34,7 @@ export default function RecipeDetailScreen() {
   const recipe = suggestion?.recipes[position];
 
   if (!recipe) {
-    return (
-      <EmptyState
-        icon="pot-steam-outline"
-        title="Recette introuvable"
-        description="Générez de nouvelles propositions depuis l'onglet Cuisiner."
-      />
-    );
+    return <RecipeGone action="Choisir mes envies" onAction={() => router.replace('/cook')} />;
   }
 
   return (
@@ -50,6 +46,7 @@ export default function RecipeDetailScreen() {
       onConfirmed={(result) => rememberConfirmation(position, result)}
       savedId={savedIdFor(position)}
       onSavedChange={(id) => rememberSaved(position, id)}
+      ground={proposalGround(position)}
     />
   );
 }

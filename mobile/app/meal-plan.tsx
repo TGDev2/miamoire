@@ -159,7 +159,7 @@ export default function MealPlanScreen() {
         <EmptyState
           icon="calendar-blank-outline"
           title="Rien de planifié pour l'instant"
-          description="Ajoutez jusqu'à quatre repas à venir : une recette enregistrée, une proposition de Cuisiner, ou simplement un repas libre."
+          description="Ajoutez jusqu'à quatre repas à venir : une recette enregistrée, une idée du soir, ou simplement un repas libre."
         />
       ) : (
         (overview?.entries ?? []).map((entry) => (
@@ -244,7 +244,7 @@ export default function MealPlanScreen() {
                   <Loader label="Chargement de vos recettes" />
                 ) : 0 === savedRecipes.length ? (
                   <Text style={styles.help}>
-                    Aucune recette enregistrée. Enregistrez-en une depuis Cuisiner, ou ajoutez un repas libre.
+                    Aucune recette enregistrée. Gardez-en une depuis sa page, ou ajoutez un repas libre.
                   </Text>
                 ) : (
                   savedRecipes.map((saved) => (
