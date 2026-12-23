@@ -8,7 +8,7 @@ const now = new Date(2026, 11, 23, 19, 30);
 const part = (useBy, extra = {}) => ({ useBy, frozen: false, ...extra });
 const food = (key, ...deadlines) => ({ key, label: key, deadlines });
 const none = { state: 'none', id: null, ideas: [], failure: null, cookedName: null };
-const show = (extra) => tonight({ dinner: none, ingredients: [food('riz')], entries: [], searching: false, now, ...extra });
+const show = (extra) => tonight({ dinner: none, ingredients: [food('riz')], entries: [], searching: false, asked: true, now, ...extra });
 
 test('a deadline is said the way one says it', () => {
   const said = (iso) => whenText(daysUntil(iso, now), iso);
@@ -74,7 +74,13 @@ test('the table waits, fails, or stays quiet', () => {
   assert.equal(show({ dinner: { ...none, state: 'preparing' } }).kind, 'searching');
   assert.deepEqual(show({ dinner: { ...none, state: 'failed', failure: 'Écartées' } }), { kind: 'failed', reason: 'Écartées' });
   assert.equal(show({ ingredients: [] }).kind, 'empty');
-  assert.equal(show({}).kind, 'calm');
+  assert.deepEqual(show({}), { kind: 'calm', missed: false });
+});
+
+test('a search nobody asked for fails without breaking the evening', () => {
+  const failed = { ...none, state: 'failed', failure: 'Écartées' };
+
+  assert.deepEqual(show({ dinner: failed, asked: false }), { kind: 'calm', missed: true });
 });
 
 test('a recipe made in the evening was the dinner, the dish of the evening always is', () => {

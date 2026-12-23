@@ -18,8 +18,12 @@ interface DinnerState {
   elapsed: number;
   /** Someone gave up looking today: nothing starts again on its own. */
   declined: boolean;
+  /** The search of the day has started on its own from this phone: the next ones are asked for. */
+  tried: boolean;
+  /** Someone asked for an idea here: a failure is an answer. Otherwise it is kept quiet. */
+  asked: boolean;
   refresh: () => Promise<void>;
-  prepare: () => Promise<void>;
+  prepare: (how?: { alone: boolean }) => Promise<void>;
   decline: () => void;
 }
 
@@ -39,6 +43,8 @@ export function DinnerProvider({ children }: { children: React.ReactNode }) {
   const [searching, setSearching] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [declinedOn, setDeclinedOn] = useState<string | null>(null);
+  const [triedOn, setTriedOn] = useState<string | null>(null);
+  const [asked, setAsked] = useState(false);
   const controller = useRef<AbortController | null>(null);
 
   // Another household, another table.
@@ -46,6 +52,8 @@ export function DinnerProvider({ children }: { children: React.ReactNode }) {
     setDinner(null);
     setSearching(false);
     setDeclinedOn(null);
+    setTriedOn(null);
+    setAsked(false);
 
     return () => {
       controller.current?.abort();
@@ -60,8 +68,10 @@ export function DinnerProvider({ children }: { children: React.ReactNode }) {
     if (null === controller.current) setDinner(fresh);
   }, []);
 
-  const prepare = useCallback(async () => {
+  const prepare = useCallback(async ({ alone } = { alone: false }) => {
     if (null !== controller.current) return;
+    if (alone) setTriedOn(isoDay(new Date()));
+    setAsked(!alone);
     const own = new AbortController();
     controller.current = own;
     setDeclinedOn(null);
@@ -138,10 +148,11 @@ export function DinnerProvider({ children }: { children: React.ReactNode }) {
   }, [waiting]);
 
   const declined = declinedOn === isoDay(new Date());
+  const tried = triedOn === isoDay(new Date());
 
   const value = useMemo(
-    () => ({ dinner, searching, elapsed, declined, refresh, prepare, decline }),
-    [dinner, searching, elapsed, declined, refresh, prepare, decline],
+    () => ({ dinner, searching, elapsed, declined, tried, asked, refresh, prepare, decline }),
+    [dinner, searching, elapsed, declined, tried, asked, refresh, prepare, decline],
   );
 
   return <DinnerContext.Provider value={value}>{children}</DinnerContext.Provider>;

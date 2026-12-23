@@ -112,17 +112,19 @@ export type Tonight =
   | { kind: 'searching' }
   | { kind: 'failed'; reason: string | null }
   | { kind: 'empty' }
-  | { kind: 'calm' };
+  | { kind: 'calm'; missed: boolean };
 
 /**
  * What the table shows tonight. What the household decided comes first (eaten,
- * then planned), then what was prepared for it.
+ * then planned), then what was prepared for it. A search that started on its own
+ * and failed breaks nothing: nobody was waiting for it.
  */
 export function tonight({
   dinner,
   ingredients,
   entries,
   searching,
+  asked,
   now,
 }: {
   dinner: DinnerResponse;
@@ -130,6 +132,8 @@ export function tonight({
   entries: MealPlanEntry[];
   /** This phone is waiting for the model. */
   searching: boolean;
+  /** Someone is waiting for the answer of a search. */
+  asked: boolean;
   now: Date;
 }): Tonight {
   if ('cooked' === dinner.state) return { kind: 'cooked', name: dinner.cookedName };
@@ -141,9 +145,9 @@ export function tonight({
   if (dinner.ideas.length > 0) return { kind: 'ideas' };
   if (searching || 'preparing' === dinner.state) return { kind: 'searching' };
   if (0 === ingredients.length) return { kind: 'empty' };
-  if ('failed' === dinner.state) return { kind: 'failed', reason: dinner.failure };
+  if ('failed' === dinner.state && asked) return { kind: 'failed', reason: dinner.failure };
 
-  return { kind: 'calm' };
+  return { kind: 'calm', missed: 'failed' === dinner.state };
 }
 
 /** From this hour on, a recipe one has just made was the dinner. */

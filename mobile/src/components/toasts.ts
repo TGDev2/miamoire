@@ -9,8 +9,11 @@ export const UNDO_MS = 5000;
 /** Une pastille sans annulation ne fait qu'informer : elle n'a pas à s'attarder. */
 export const NOTICE_MS = 3200;
 
-/** Long enough to be read, then acted on: somewhere to go, or a gesture to redo. */
-export const OFFER_MS = 8000;
+/** Long enough to be read, then acted on: a gesture to redo. */
+export const FAILURE_MS = 8000;
+
+/** Nobody was waiting for it: time to look up, read, then decide to go. */
+export const OFFER_MS = 12000;
 
 export interface UndoableAction {
   /** Ce qui vient de se passer, au passé et nommé : « Yaourt nature — jeté ». */
@@ -40,7 +43,7 @@ export interface Toast {
 export const DURATIONS: Record<Toast['kind'], number> = {
   notice: NOTICE_MS,
   undo: UNDO_MS,
-  failure: OFFER_MS,
+  failure: FAILURE_MS,
   offer: OFFER_MS,
 };
 

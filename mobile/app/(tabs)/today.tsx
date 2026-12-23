@@ -27,7 +27,9 @@ import {
 } from '../../src/dinner/tonight';
 import * as haptics from '../../src/haptics';
 import { resyncExpiryAlerts } from '../../src/notifications/useExpiryAlerts';
+import { ideasReadyText } from '../../src/recipes/ideas';
 import { OtherAssistant } from '../../src/recipes/OtherAssistant';
+import { useRecipes } from '../../src/recipes/RecipeContext';
 import { useShoppingSession } from '../../src/shopping/ShoppingSessionContext';
 
 const NO_DINNER: DinnerResponse = { state: 'none', id: null, ideas: [], failure: null, cookedName: null };
@@ -50,7 +52,9 @@ interface Table {
 export default function TodayScreen() {
   const router = useRouter();
   const { notifyFailure } = useFeedback();
-  const { dinner: known, searching, elapsed, declined, refresh, prepare, decline } = useDinner();
+  const { dinner: known, searching, elapsed, declined, tried, asked, refresh, prepare, decline } = useDinner();
+  /** Three dishes asked for on « Mes envies », kept until the application closes. */
+  const { suggestion } = useRecipes();
   /** A return scanned and not yet put away waits on the phone. */
   const pendingReturn = useShoppingSession().lines.length;
 
@@ -110,17 +114,18 @@ export default function TodayScreen() {
     ingredients: table?.inventory.ingredients ?? [],
     entries: table?.entries ?? [],
     searching,
+    asked: asked || mute,
     now,
   });
 
-  // The dish is looked for before anyone asks, when something is worth saving:
-  // on a quiet evening the free quota of the model is better kept.
+  // The dish is looked for before anyone asks, once a day: the quota of the model
+  // is free but small.
   const wanted =
-    null !== table && null !== known && !table.partial && 'calm' === view.kind && urgent.length > 0 && !declined && !mute;
+    null !== table && null !== known && !table.partial && 'calm' === view.kind && !view.missed && !declined && !tried && !mute;
 
   useFocusEffect(
     useCallback(() => {
-      if (wanted) void prepare();
+      if (wanted) void prepare({ alone: true });
     }, [prepare, wanted]),
   );
 
@@ -173,6 +178,7 @@ export default function TodayScreen() {
       {null !== failure ? <Notice>{failure}</Notice> : null}
       {table.partial ? <Notice tone="quiet">Une partie de cette page n'a pas pu être lue.</Notice> : null}
       <Below
+        dishes={suggestion?.recipes.length ?? 0}
         pendingReturn={pendingReturn}
         review={table.review}
         cuts={table.cuts}
@@ -310,13 +316,21 @@ export default function TodayScreen() {
         </Screen>
       );
 
-    default:
+    default: {
+      const waiting = view.missed || urgent.length > 0;
+
       return (
         <Quiet
-          title={urgent.length > 0 ? "Pas d'idée pour ce soir" : 'Rien ne presse ce soir'}
-          line={urgent.length > 0 ? "Changez d'avis quand vous voulez." : 'Faites-vous plaisir, ou sortez dîner.'}
+          title={waiting ? "Pas d'idée pour ce soir" : 'Rien ne presse ce soir'}
+          line={
+            view.missed
+              ? "J'ai cherché sans trouver. On réessaie ?"
+              : waiting
+                ? "Changez d'avis quand vous voulez."
+                : 'Faites-vous plaisir, ou sortez dîner.'
+          }
           top={evening}
-          action={urgent.length > 0 ? 'Chercher une idée' : 'Une idée quand même'}
+          action={waiting ? 'Chercher une idée' : 'Une idée quand même'}
           onAction={() => void prepare()}
         >
           {foods.length > 0 ? (
@@ -328,6 +342,7 @@ export default function TodayScreen() {
           {below}
         </Quiet>
       );
+    }
   }
 }
 
@@ -456,18 +471,21 @@ function Foods({ foods, onOpen }: { foods: DatedFood[]; onOpen: (key: string) =>
 
 /** What is worth a minute, then the other doors of the table. */
 function Below({
+  dishes,
   pendingReturn,
   review,
   cuts,
   expired,
   go,
 }: {
+  dishes: number;
   pendingReturn: number;
   review: number;
   cuts: number;
   expired: number;
   go: (href: Href) => void;
 }) {
+  const ready = ideasReadyText(dishes);
   const many = (count: number, one: string, several: string) => `${count} ${count > 1 ? several : one}`;
 
   return (
@@ -511,6 +529,7 @@ function Below({
       ) : null}
 
       <SectionTitle>Et aussi</SectionTitle>
+      {null !== ready ? <FoodRow title={ready} detail="Trouvés avec vos envies" onPress={() => go('/recipes')} /> : null}
       <FoodRow title="J'ai mangé autre chose" onPress={() => go('/quick-consume')} />
       <FoodRow title="Choisir mes envies" onPress={() => go('/cook')} />
       <FoodRow title="Mes recettes" onPress={() => go('/saved')} />
