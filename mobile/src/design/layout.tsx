@@ -1,4 +1,5 @@
-import React, { useMemo, useRef, useState } from 'react';
+import { BottomTabBarHeightContext } from 'expo-router/js-tabs';
+import React, { useContext, useMemo, useRef, useState } from 'react';
 import { Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -11,7 +12,8 @@ import { corner, grounds, gutter, palette, space, textOn, touch, type, type Grou
  * A screen: the colored zone that says one thing, then the white sheet that
  * holds what to do about it. The whole page scrolls as one, and the sheet always
  * reaches the bottom of the phone. The clock keeps a plain strip behind it: the
- * ground once the page has moved, white once the sheet is up there.
+ * ground once the page has moved, white once the sheet is up there. So do the
+ * buttons of the phone, when no tab bar stands behind them.
  */
 export function Screen({
   ground,
@@ -29,6 +31,7 @@ export function Screen({
   children?: React.ReactNode;
 }) {
   const insets = useSafeAreaInsets();
+  const overTabBar = undefined !== useContext(BottomTabBarHeightContext);
   const scrolled = useRef(new Animated.Value(0)).current;
   const [sheetTop, setSheetTop] = useState<number | null>(null);
   const follow = useMemo(
@@ -48,7 +51,7 @@ export function Screen({
         scrollEventThrottle={16}
       >
         {hero}
-        <View style={[styles.zone, { paddingTop: insets.top + space.md }]}>
+        <View style={[styles.zone, { paddingTop: insets.top + space.md }, !children && { paddingBottom: insets.bottom + space.xl }]}>
           {hero ? <View style={styles.heroRoom}>{top}</View> : top}
           {zone}
         </View>
@@ -71,8 +74,16 @@ export function Screen({
           style={[styles.strip, { height: insets.top, backgroundColor: palette.white, opacity: appears(reached - 1, reached) }]}
         />
       ) : null}
+      {overTabBar ? null : <SystemBarStrip color={children ? palette.white : grounds[ground].base} />}
     </View>
   );
+}
+
+/** Behind the buttons of the phone, so that no text scrolls between them. */
+export function SystemBarStrip({ color }: { color: string }) {
+  const insets = useSafeAreaInsets();
+
+  return <View pointerEvents="none" style={[styles.bottomStrip, { height: insets.bottom, backgroundColor: color }]} />;
 }
 
 /** The way out of a screen that has no tab bar, and at most one thing on the other side. */
@@ -254,6 +265,7 @@ const styles = StyleSheet.create({
 
   page: { flex: 1 },
   strip: { position: 'absolute', top: 0, left: 0, right: 0 },
+  bottomStrip: { position: 'absolute', bottom: 0, left: 0, right: 0 },
   scroll: { flexGrow: 1 },
   zone: { paddingHorizontal: gutter, paddingBottom: 28, gap: space.md },
   heroRoom: { height: 300, alignItems: 'flex-start' },

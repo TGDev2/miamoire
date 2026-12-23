@@ -19,6 +19,7 @@ import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { FeedbackProvider } from '../src/components/Feedback';
+import { SystemBarStrip } from '../src/design/layout';
 import { face } from '../src/design/tokens';
 import { presentationFor, routeForNotification } from '../src/notifications/routing';
 import { useExpiryAlerts } from '../src/notifications/useExpiryAlerts';
@@ -78,6 +79,18 @@ export default function RootLayout() {
             <ShoppingSessionProvider>
               <StatusBar style="dark" />
               <Stack
+                // A screen with a title is one not redrawn yet: nothing in it keeps the
+                // buttons of the phone apart from what scrolls. The return has its own footer.
+                screenLayout={({ children, options, route }) =>
+                  false === options.headerShown || 'shopping-review' === route.name ? (
+                    children
+                  ) : (
+                    <View style={{ flex: 1 }}>
+                      {children}
+                      <SystemBarStrip color={colors.ground} />
+                    </View>
+                  )
+                }
                 screenOptions={{
                   headerStyle: { backgroundColor: colors.ground },
                   headerTitleStyle: { color: colors.ink, fontFamily: font.sansSemiBold, fontSize: 17 },
