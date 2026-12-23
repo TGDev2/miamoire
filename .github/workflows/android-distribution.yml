@@ -23,6 +23,10 @@ on:
         description: "Notes de version lues par les testeurs"
         required: false
         default: ""
+      groups:
+        description: "Groupes Firebase, par leur alias (vide = tout le foyer, depuis main seulement)"
+        required: false
+        default: ""
 
 jobs:
   distribute:
@@ -35,6 +39,15 @@ jobs:
         working-directory: mobile
 
     steps:
+      - name: Refuser un envoi au foyer depuis une branche de travail
+        # Le groupe par défaut est toute la famille : une branche à l'essai doit
+        # dire à qui elle s'adresse.
+        if: github.ref_name != github.event.repository.default_branch && inputs.groups == ''
+        working-directory: .
+        run: |
+          echo "::error::Hors de la branche principale, indiquez le groupe (« groups »)."
+          exit 1
+
       - uses: actions/checkout@v5
         with:
           # Le versionCode de l'APK est le nombre de commits. Le clone superficiel
@@ -106,7 +119,7 @@ jobs:
           RELEASE_NOTES: ${{ inputs.notes }}
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           FIREBASE_ANDROID_APP_ID: ${{ secrets.FIREBASE_ANDROID_APP_ID }}
-          FIREBASE_TESTER_GROUPS: ${{ vars.FIREBASE_TESTER_GROUPS || 'testeurs' }}
+          FIREBASE_TESTER_GROUPS: ${{ inputs.groups || vars.FIREBASE_TESTER_GROUPS || 'testeurs' }}
           # Repli documenté : à ne renseigner que si la CLI Firebase ignore le
           # compte de service. Voir le README.
           FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}

@@ -1396,7 +1396,7 @@ workflow.
 | `EXPO_TOKEN` | jeton d'accès Expo (expo.dev → Access tokens) |
 | `FIREBASE_ANDROID_APP_ID` | l'App ID relevé à l'étape 2 |
 | `FIREBASE_SERVICE_ACCOUNT` | le **contenu** de la clé JSON, pas son chemin |
-| `FIREBASE_TESTER_GROUPS` *(variable)* | alias des groupes, défaut `testeurs` |
+| `FIREBASE_TESTER_GROUPS` *(variable)* | alias des groupes, défaut `testeurs` ; le champ `groups` du lancement le remplace, et il est obligatoire hors de `main` |
 
 En local, les mêmes valeurs se passent par l'environnement, `GOOGLE_APPLICATION_CREDENTIALS`
 pointant cette fois vers le **fichier** de clé.
