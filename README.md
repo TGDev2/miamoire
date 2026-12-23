@@ -751,7 +751,7 @@ dessus ? ».
 
 `DELETE /stock-items/{id}` **archive** donc : la ligne quitte l'inventaire, et
 l'historique demeure. `POST /stock-items/{id}/restore` défait le geste, `GET
-/stock-items?archived=1` liste les archives, et l'onglet Stock les atteint par le
+/stock-items?archived=1` liste les archives, et l'onglet Placards les atteint par le
 filtre « Archivés ».
 
 **L'archivage ne touche pas à la quantité.** Il l'a fait un temps, et c'était une
@@ -774,8 +774,8 @@ l'interface affiche « — » plutôt qu'un « 0 g » qui se lirait comme une pe
 ### Refaire l'inventaire
 
 Après une absence, le stock enregistré ne ressemble plus à ce qu'il y a chez soi —
-ou seulement le frigo. `POST /stock-items/archive-all` — « Vider le stock », dans
-l'onglet Foyer — range d'un seul geste l'inventaire courant, en entier ou d'un seul
+ou seulement le frigo. `POST /stock-items/archive-all` — « Vider le stock », sur
+l'écran du foyer — range d'un seul geste l'inventaire courant, en entier ou d'un seul
 emplacement : chaque lot ni vide ni déjà archivé est archivé exactement comme par
 `DELETE /stock-items/{id}`, sous une opération `inventory_reset`. Le motif nomme la
 portée — « Inventaire remis à zéro », « Réfrigérateur remis à zéro » — et c'est lui
@@ -980,7 +980,7 @@ RECIPE_PROVIDER=claude
 ANTHROPIC_API_KEY=sk-ant-...
 ```
 
-Sans clé, tout fonctionne sauf l'onglet « Cuisiner », qui affiche un message
+Sans clé, tout fonctionne sauf l'écran « Cuisiner », qui affiche un message
 nommant précisément la variable à renseigner.
 
 #### Le secours, quand le quota gratuit tombe
@@ -1172,7 +1172,13 @@ consommer. Toucher l'alerte ouvre directement la fiche de l'aliment.
 Les notifications sont **locales** : chaque téléphone programme les siennes à partir
 du stock qu'il vient d'afficher, sans jeton d'appareil ni tâche planifiée côté
 serveur. Elles fonctionnent donc hors connexion, et chaque membre du foyer autorise
-les siennes depuis l'onglet Profil.
+les siennes depuis l'écran du foyer.
+
+Le titre commence par le nom de l'aliment tel que le foyer l'a saisi, et dit ce que
+vaut la date : « Yaourts : à manger d'ici mercredi », « Yaourts, entamé : à finir d'ici
+mercredi », « Yaourts : un coup d'œil ? » pour une date estimée. Un aliment congelé
+n'est jamais annoncé comme perdu. Le corps donne ce qu'il reste et la date en toutes
+lettres (`mobile/src/notifications/expiryRules.ts`).
 
 Les minuteurs de cuisine (voir « Les minuteurs ») sont d'autres notifications locales :
 leur canal `timer` et leur préfixe `timer:` les séparent des alertes de péremption, et
@@ -1182,11 +1188,11 @@ Les alertes sont annulées puis reprogrammées en bloc à partir de l'inventaire
 — jamais de la liste filtrée à l'écran. L'inventaire reste la seule source de vérité ;
 aucun état parallèle ne peut mentir.
 
-Deux moments déclenchent cette reprogrammation : le passage sur l'onglet Stock, et
+Deux moments déclenchent cette reprogrammation : le passage sur l'onglet Placards, et
 **le retour de l'application au premier plan**. Le second est celui qui compte pour
 un stock partagé : une consommation faite depuis un autre téléphone ne se voyait
-qu'en repassant par l'onglet Stock, c'est-à-dire potentiellement jamais, puisque
-l'application s'ouvre aussi sur Cuisiner, sur Profil, ou directement sur une fiche
+qu'en repassant par l'onglet Placards, c'est-à-dire potentiellement jamais, puisque
+l'application s'ouvre sur « À table », ou directement sur une fiche
 depuis une notification.
 
 > **Ce que les notifications locales ne peuvent pas faire.** Tant que l'application
@@ -1239,7 +1245,7 @@ Quelle que soit la plateforme, la marche à suivre est la même :
 | `DATABASE_URL` | fourni par la base managée ; ajouter `?sslmode=require` |
 | `TRUSTED_PROXIES` | `REMOTE_ADDR` — sans quoi la limitation de débit compte tous les visiteurs comme un seul : création de foyer (5 par heure), mais aussi suggestions de recettes (30 par heure) et lecture de tickets (10 par heure), plafonnées par adresse en plus du foyer |
 | `CORS_ALLOW_ORIGIN` | `^$` : l'application mobile n'est pas un navigateur, aucune origine n'a à être autorisée |
-| `GEMINI_API_KEY` | la clé du générateur de recettes — **sans elle, tout fonctionne sauf l'onglet Cuisiner** |
+| `GEMINI_API_KEY` | la clé du générateur de recettes — **sans elle, tout fonctionne sauf l'écran Cuisiner** |
 | `GEMINI_RECIPE_MODEL` | `gemini-helium,gemini-3.6-flash` — les modèles des recettes, dans l'ordre ; vide = `GEMINI_MODEL` |
 | `GEMINI_RECEIPT_MODEL` | `gemini-3.6-flash,gemini-3.5-flash-lite` — les modèles de la lecture des tickets, dans l'ordre ; vide = `GEMINI_MODEL` |
 | `GEMINI_RECIPE_THINKING` | `medium` — le niveau de réflexion des recettes |
@@ -1263,14 +1269,14 @@ répondait `200` même sans clé de recettes et même sans `TRUSTED_PROXIES` (le
   `{"status":"ok|degraded|error","database":true,"recipeProvider":"Google Gemini","recipeProviderConfigured":false}`.
   Base injoignable → `503` et `status: "error"` : plus aucun déploiement cassé ne
   répond `200`. Clé de recettes absente → `200` et `status: "degraded"` — ce n'est pas
-  une panne du serveur, seul l'onglet Cuisiner est touché.
+  une panne du serveur, seul l'écran Cuisiner est touché.
 
 Ce que la sonde ne couvre toujours pas : une clé **présente mais révoquée**, et les
 autres services tiers (Open Food Facts, Firebase). Pour vérifier une clé pour de bon,
 un appel réel reste nécessaire :
 
 ```bash
-# L'onglet Cuisiner : doit renvoyer des recettes, pas une erreur de configuration
+# L'écran Cuisiner : doit renvoyer des recettes, pas une erreur de configuration
 curl -X POST https://<votre-api>/api/recipes/suggest \
   -H "X-Household: <id>" -H "X-Household-Key: <code>" -H "X-Member: <id>" \
   -H "Content-Type: application/json" \
@@ -1613,7 +1619,7 @@ voir une dépendance qu'un contrôleur a simplement oublié de déclarer.
   unique par foyer : aucun doublon, même depuis deux téléphones au même instant.
 - **Lot archivé par erreur** — l'archivage ne retire rien : le lot revient avec sa
   quantité, son exemplaire entamé et son historique. Le filtre « Archivés » de
-  l'onglet Stock le retrouve.
+  l'onglet Placards le retrouve.
 - **Serveur injoignable à l'ouverture de l'application** — seul un code refusé
   (401 ou 404 : code régénéré ailleurs, foyer supprimé) ramène à la mise en route.
   Une panne de réseau ou un serveur en erreur affiche « Serveur injoignable » avec
@@ -1628,6 +1634,26 @@ voir une dépendance qu'un contrôleur a simplement oublié de déclarer.
   captif, passerelle en 502 : le client renvoyait le `SyntaxError` brut de
   `JSON.parse` (« Unexpected token < »). C'est une panne de transport, et elle se
   présente comme telle.
+
+## L'interface : une assiette par écran
+
+L'application a trois onglets, **À table**, **Placards** et **Courses**, et un bouton rond
+« + » qui ouvre le scanner. Cuisiner s'ouvre depuis À table, le foyer depuis Placards
+(`mobile/src/navigation/`).
+
+Les écrans sont redessinés un par un. Les pièces communes sont dans `mobile/src/design/` :
+couleurs et tailles (`tokens.ts`), assiettes et aliments dessinés (`Plate.tsx`, `art.ts`,
+`foods.ts`), boutons et champs (`controls.tsx`), mise en page (`layout.tsx`), attente et panne
+(`states.tsx`). Un écran redessiné n'importe que de là ; un écran qui ne l'est pas encore garde
+`mobile/src/theme.ts`.
+
+Trois règles de message :
+
+- **Une panne se dit une fois**, sur une assiette cassée, avec ce qui reste vrai (« Rien n'est
+  perdu ») et un seul bouton. L'adresse du serveur n'y figure pas.
+- **Un geste retenu garde son « Annuler »** : ni une nouvelle venue du fond, ni l'échec d'un
+  geste précédent ne le remplacent. Ils attendent leur tour (`mobile/src/components/toasts.ts`).
+- **La fin d'une préparation se dit partout** : « Vos trois plats sont prêts », avec « Voir ».
 
 ## Accessibilité
 
