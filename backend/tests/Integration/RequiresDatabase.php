@@ -21,6 +21,7 @@ trait RequiresDatabase
         'stock_movement',
         'stock_operation',
         'saved_recipe',
+        'dinner',
         'stock_item',
         'shopping_list_item',
         'receipt_alias',

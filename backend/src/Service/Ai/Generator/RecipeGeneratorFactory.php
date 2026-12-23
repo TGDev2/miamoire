@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Service\Ai\Generator;
 
-use App\Exception\StockException;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -80,7 +79,7 @@ class RecipeGeneratorFactory
             // Le message nomme la variable sans présumer d'où elle vient : en
             // développement c'est backend/.env.local, en production une variable
             // d'environnement de l'hébergeur.
-            throw new StockException(sprintf(
+            throw new RecipeGeneratorNotConfiguredException(sprintf(
                 'Le générateur de recettes (%s) n\'est pas configuré : définissez la variable %s sur le serveur (backend/.env.local en développement, variables d\'environnement de l\'hébergeur en production).',
                 $generator->label(),
                 $generator->configurationHint(),
@@ -143,7 +142,7 @@ class RecipeGeneratorFactory
                     ->withThinkingLevel($this->gemini->thinkingLevel($task)),
                 $this->gemini->models($task),
             ),
-            default => throw new StockException(sprintf(
+            default => throw new RecipeGeneratorNotConfiguredException(sprintf(
                 'Fournisseur de recettes « %s » inconnu. Valeurs acceptées : %s, %s.',
                 $provider,
                 self::PROVIDER_GEMINI,
