@@ -433,18 +433,21 @@ l'écran qui le porte.
 
 ## Le plat du soir
 
-`/api/dinner` prépare le dîner du foyer. Un appel au modèle par jour et par foyer donne
-jusqu'à trois recettes, gardées sur le serveur (table `dinner`, une ligne par foyer) et servies
-à tous les téléphones, sans nouvel appel. C'est le téléphone qui demande la préparation : rien
-ne tourne la nuit, l'hébergement gratuit met le serveur en veille.
+L'application s'ouvre sur un plat, pas sur une liste de tâches. Un appel au modèle par jour et
+par foyer donne jusqu'à trois recettes : la première est proposée, les autres sont « une autre
+idée ». Elles sont gardées sur le serveur (table `dinner`, une ligne par foyer) et servies à
+tous les téléphones, sans nouvel appel.
 
+- **Qui la déclenche.** Le premier téléphone qui ouvre « À table » quand un aliment périme sous
+  trois jours. Rien ne presse : aucun appel, « Une idée quand même » le demande. Rien ne tourne
+  la nuit : l'hébergement gratuit met le serveur en veille.
 - **Un seul appel, même à deux.** `DinnerRepository::claim()` prend la préparation en une seule
   instruction SQL ; l'autre téléphone attend le même résultat. Une préparation abandonnée se
   reprend après trois minutes.
 - **Jamais un plat devenu impossible.** Le verdict n'est pas gardé : à chaque lecture, stock et
   exclusions sont revérifiés, et une idée qui ne peut plus se cuisiner disparaît.
-- **Le dîner fait, plus rien n'est préparé** : une confirmation de recette envoyée avec
-  `dinner: true` clôt la soirée.
+- **Le dîner fait, plus rien n'est proposé** : la confirmation d'une recette du soir, ou de
+  n'importe laquelle après 17 h, clôt la soirée. Un dîner prévu dans le plan passe devant l'idée.
 - **La raison d'un échec** n'est montrée que si elle s'adresse au foyer (« toutes écartées »),
   jamais un message d'exploitation.
 
@@ -980,7 +983,7 @@ RECIPE_PROVIDER=claude
 ANTHROPIC_API_KEY=sk-ant-...
 ```
 
-Sans clé, tout fonctionne sauf l'écran « Cuisiner », qui affiche un message
+Sans clé, tout fonctionne sauf le plat du soir et « Mes envies », qui affiche un message
 nommant précisément la variable à renseigner.
 
 #### Le secours, quand le quota gratuit tombe
@@ -1245,7 +1248,7 @@ Quelle que soit la plateforme, la marche à suivre est la même :
 | `DATABASE_URL` | fourni par la base managée ; ajouter `?sslmode=require` |
 | `TRUSTED_PROXIES` | `REMOTE_ADDR` — sans quoi la limitation de débit compte tous les visiteurs comme un seul : création de foyer (5 par heure), mais aussi suggestions de recettes (30 par heure) et lecture de tickets (10 par heure), plafonnées par adresse en plus du foyer |
 | `CORS_ALLOW_ORIGIN` | `^$` : l'application mobile n'est pas un navigateur, aucune origine n'a à être autorisée |
-| `GEMINI_API_KEY` | la clé du générateur de recettes — **sans elle, tout fonctionne sauf l'écran Cuisiner** |
+| `GEMINI_API_KEY` | la clé du générateur de recettes — **sans elle, tout fonctionne sauf le plat du soir et les envies** |
 | `GEMINI_RECIPE_MODEL` | `gemini-helium,gemini-3.6-flash` — les modèles des recettes, dans l'ordre ; vide = `GEMINI_MODEL` |
 | `GEMINI_RECEIPT_MODEL` | `gemini-3.6-flash,gemini-3.5-flash-lite` — les modèles de la lecture des tickets, dans l'ordre ; vide = `GEMINI_MODEL` |
 | `GEMINI_RECIPE_THINKING` | `medium` — le niveau de réflexion des recettes |
@@ -1269,14 +1272,14 @@ répondait `200` même sans clé de recettes et même sans `TRUSTED_PROXIES` (le
   `{"status":"ok|degraded|error","database":true,"recipeProvider":"Google Gemini","recipeProviderConfigured":false}`.
   Base injoignable → `503` et `status: "error"` : plus aucun déploiement cassé ne
   répond `200`. Clé de recettes absente → `200` et `status: "degraded"` — ce n'est pas
-  une panne du serveur, seul l'écran Cuisiner est touché.
+  une panne du serveur, seuls le plat du soir et les envies sont touchés.
 
 Ce que la sonde ne couvre toujours pas : une clé **présente mais révoquée**, et les
 autres services tiers (Open Food Facts, Firebase). Pour vérifier une clé pour de bon,
 un appel réel reste nécessaire :
 
 ```bash
-# L'écran Cuisiner : doit renvoyer des recettes, pas une erreur de configuration
+# « Mes envies » : doit renvoyer des recettes, pas une erreur de configuration
 curl -X POST https://<votre-api>/api/recipes/suggest \
   -H "X-Household: <id>" -H "X-Household-Key: <code>" -H "X-Member: <id>" \
   -H "Content-Type: application/json" \
@@ -1638,13 +1641,13 @@ voir une dépendance qu'un contrôleur a simplement oublié de déclarer.
 ## L'interface : une assiette par écran
 
 L'application a trois onglets, **À table**, **Placards** et **Courses**, et un bouton rond
-« + » qui ouvre le scanner. Cuisiner s'ouvre depuis À table, le foyer depuis Placards
+« + » qui ouvre le scanner. « Mes envies » s'ouvre depuis À table, le foyer depuis Placards
 (`mobile/src/navigation/`).
 
 Les écrans sont redessinés un par un. Les pièces communes sont dans `mobile/src/design/` :
 couleurs et tailles (`tokens.ts`), assiettes et aliments dessinés (`Plate.tsx`, `art.ts`,
 `foods.ts`), boutons et champs (`controls.tsx`), mise en page (`layout.tsx`), attente et panne
-(`states.tsx`). Un écran redessiné n'importe que de là ; un écran qui ne l'est pas encore garde
+(`states.tsx`), assiette d'un plat (`dishes.ts`). Un écran redessiné n'importe que de là ; un écran qui ne l'est pas encore garde
 `mobile/src/theme.ts`.
 
 Trois règles de message :
