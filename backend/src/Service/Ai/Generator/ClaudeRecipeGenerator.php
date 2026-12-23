@@ -96,7 +96,7 @@ class ClaudeRecipeGenerator implements RecipeGeneratorInterface
         } catch (APIConnectionException $exception) {
             // APITimeoutException en hérite : un délai dépassé passe par ici.
             throw new RecipeGeneratorUnavailableException(
-                'Le service de recettes est injoignable. Vérifiez votre connexion et réessayez.',
+                'Le service de recettes ne répond pas. Réessayez dans un instant.',
                 previous: $exception,
             );
         }

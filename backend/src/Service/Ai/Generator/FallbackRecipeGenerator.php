@@ -21,9 +21,10 @@ use Psr\Log\LoggerInterface;
  * message qui aide l'utilisateur.
  *
  * La chaîne a un budget de temps total (`ModelTimeBudget::chainSeconds()`).
- * La première tentative part toujours ; une suivante ne part que si elle peut
+ * La dernière tentative reçoit tout le temps qui reste, jamais moins que
+ * `attemptSeconds()`. La première tentative part toujours ; une suivante ne part que si elle peut
  * finir dans le budget : temps écoulé + `attemptSeconds()` ≤ `chainSeconds()`.
- * Chaque tentative Gemini étant bornée à `attemptSeconds()`, la chaîne rend la
+ * Chaque tentative Gemini étant bornée, la chaîne rend la
  * main en au plus `chainSeconds()` (90 s par défaut), sous les 120 s du serveur
  * et du client mobile — l'incident du 19/12/2026 finissait en erreur fatale.
  *
@@ -34,9 +35,9 @@ use Psr\Log\LoggerInterface;
  */
 class FallbackRecipeGenerator implements RecipeGeneratorInterface
 {
-    // Le seul recours qui existe vraiment quand plus rien ne génère : la liste
-    // est déjà sur l'écran « Cuisiner », autant la nommer.
-    private const SAVED_RECIPES_HINT = 'Vos recettes enregistrées restent accessibles depuis l\'onglet Cuisiner.';
+    // Le seul recours qui existe vraiment quand plus rien ne génère : autant le
+    // nommer. Sans dire où : l'application installée peut être d'une autre version.
+    private const SAVED_RECIPES_HINT = 'Vos recettes enregistrées restent accessibles.';
 
     // Les arrondis des flottants ne doivent pas refuser une tentative qui
     // tombe pile sur le budget (45 + 45 = 90).
@@ -96,6 +97,17 @@ class FallbackRecipeGenerator implements RecipeGeneratorInterface
             }
 
             ++$tried;
+
+            // Nobody comes after the last attempt: the time the others did not use
+            // is hers. A first model that refuses in ten seconds used to leave the
+            // second one 45 s, when it needs a little more on a full household, and
+            // 35 s of the budget unspent.
+            if ($index === array_key_last($this->generators) && $generator instanceof TimeBoundGenerator) {
+                $generator = $generator->withAttemptSeconds(max(
+                    $this->timeBudget->attemptSeconds(),
+                    $this->timeBudget->chainSeconds() - ($this->clock->now() - $start),
+                ));
+            }
 
             try {
                 return $generator->generate($systemPrompt, $userPayload, $schema, $images);

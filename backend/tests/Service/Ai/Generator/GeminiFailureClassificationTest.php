@@ -35,7 +35,7 @@ class GeminiFailureClassificationTest extends TestCase
 
     private const SECRET = 'AIza-test-secret';
 
-    private const UNREACHABLE = 'Le service de recettes est injoignable. Vérifiez votre connexion et réessayez.';
+    private const UNREACHABLE = 'Le service de recettes ne répond pas. Réessayez dans un instant.';
 
     private const DAILY_QUOTA = 'Quota quotidien Gemini atteint : il repart à minuit, heure du Pacifique.';
 
