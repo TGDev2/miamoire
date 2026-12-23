@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Pressable,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -214,6 +215,38 @@ export function Field({
   );
 }
 
+/** A yes or no that applies at once. The whole row is the target. */
+export function Toggle({
+  label,
+  detail,
+  value,
+  onChange,
+}: {
+  label: string;
+  detail?: string;
+  value: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <Pressable
+      onPress={() => onChange(!value)}
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityHint={detail}
+      accessibilityState={{ checked: value }}
+      style={styles.toggle}
+    >
+      <View style={styles.toggleText}>
+        <Text style={[type.button, styles.ink]}>{label}</Text>
+        {detail ? <Text style={[type.small, styles.muted]}>{detail}</Text> : null}
+      </View>
+      <View pointerEvents="none" importantForAccessibility="no-hide-descendants">
+        <Switch value={value} trackColor={{ true: palette.ink, false: '#C3D2CB' }} thumbColor={palette.white} />
+      </View>
+    </Pressable>
+  );
+}
+
 /** « Combien ? » for things one counts. */
 export function Counter({
   value,
@@ -303,6 +336,9 @@ const styles = StyleSheet.create({
     fontFamily: face.semiBold,
     fontSize: 20,
   },
+
+  toggle: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: space.lg },
+  toggleText: { flex: 1 },
 
   counter: { flexDirection: 'row', alignItems: 'center', gap: space.lg },
   count: {

@@ -2,8 +2,11 @@ import React from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Button } from './controls';
-import { BigTitle, SectionTitle } from './layout';
-import { Plate } from './Plate';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { Pictogram } from './icons';
+import { BigTitle, Lead, Screen, SectionTitle, TopBar } from './layout';
+import { HeroPlate, Plate } from './Plate';
 import { corner, grounds, gutter, palette, space, type, type Ground } from './tokens';
 
 /** A wait: an empty plate, and what is being done. */
@@ -29,17 +32,23 @@ export function Breakdown({
   title,
   message,
   onRetry,
+  onBack,
   ground = 'coral',
 }: {
   title: string;
   message: string;
   onRetry: () => void;
+  /** For a screen without a tab bar: the way out must not depend on the network. */
+  onBack?: () => void;
   ground?: Ground;
 }) {
+  const insets = useSafeAreaInsets();
+
   return (
     <View style={[styles.page, { backgroundColor: grounds[ground].base }]}>
       <ScrollView contentContainerStyle={styles.scroll}>
-        <View style={styles.zone}>
+        <View style={[styles.zone, onBack && { paddingTop: insets.top + space.md }]}>
+          {onBack ? <TopBar onPress={onBack} /> : null}
           <Plate ground={ground} size={250} broken style={styles.centered} />
           <BigTitle ground={ground} small>
             {title}
@@ -52,6 +61,64 @@ export function Breakdown({
         </View>
       </ScrollView>
     </View>
+  );
+}
+
+/**
+ * What the server does while one waits, in the order it does it. Not a progress
+ * bar: it reports none. These are the real steps of the work, at the times
+ * observed for each.
+ */
+const SEARCH_STEPS = [
+  { until: 8, label: 'Je lis vos placards' },
+  { until: 26, label: "J'assemble un plat" },
+  { until: Infinity, label: 'Je vérifie ce que vous ne mangez pas' },
+];
+const LONG_WAIT = 55;
+
+/** The model is thinking: about a minute, during which one may leave. */
+export function Searching({
+  elapsed,
+  onCancel,
+  top,
+}: {
+  elapsed: number;
+  onCancel: () => void;
+  top?: React.ReactNode;
+}) {
+  const current = SEARCH_STEPS.findIndex(({ until }) => elapsed < until);
+
+  return (
+    <Screen
+      ground="yellow"
+      hero={<HeroPlate ground="yellow" />}
+      top={top}
+      zone={
+        <>
+          <BigTitle ground="yellow">Je regarde ce que vous avez</BigTitle>
+          <Lead ground="yellow">
+            {elapsed < LONG_WAIT
+              ? "Encore une petite minute. Vous pouvez faire autre chose, je garde l'idée au chaud."
+              : "C'est plus long que d'habitude. Vous pouvez faire autre chose, je continue."}
+          </Lead>
+        </>
+      }
+    >
+      <View accessible accessibilityRole="progressbar" accessibilityLabel={SEARCH_STEPS[current].label} style={styles.steps}>
+        {SEARCH_STEPS.map(({ label }, index) => (
+          <View key={label} style={styles.step}>
+            <View style={[styles.bullet, index < current && styles.bulletDone, index === current && styles.bulletNow]}>
+              {index < current ? <Pictogram name="check" size={18} color={palette.white} weight={3.4} /> : null}
+            </View>
+            <Text style={[index === current ? type.section : type.button, index > current ? styles.later : styles.ink, styles.stepText]}>
+              {label}
+            </Text>
+          </View>
+        ))}
+      </View>
+      <View style={styles.push} />
+      <Button label="Laisser tomber" kind="quiet" onPress={onCancel} />
+    </Screen>
   );
 }
 
@@ -106,6 +173,14 @@ const styles = StyleSheet.create({
     borderTopRightRadius: corner.sheet,
   },
   push: { flexGrow: 1 },
+
+  steps: { gap: space.sm },
+  step: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 14 },
+  stepText: { flex: 1 },
+  later: { color: palette.muted },
+  bullet: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.mist },
+  bulletDone: { backgroundColor: palette.ink },
+  bulletNow: { backgroundColor: grounds.coral.base },
 
   cupboards: { backgroundColor: grounds.coral.base },
   plates: { flexDirection: 'row', justifyContent: 'space-between' },

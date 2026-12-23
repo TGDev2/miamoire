@@ -2,7 +2,7 @@ import type { FoodArt } from './art.ts';
 
 const DIACRITICS = new RegExp('[\\u0300-\\u036f]', 'g');
 
-function fold(value: string): string {
+export function fold(value: string): string {
   return value.toLowerCase().replace(/œ/g, 'oe').normalize('NFD').replace(DIACRITICS, '');
 }
 
@@ -13,6 +13,8 @@ function fold(value: string): string {
  */
 const RULES: ReadonlyArray<readonly [RegExp, FoodArt]> = [
   [/\b(beurres? de cacahuetes?|laits? (de coco|d'amandes?|de soja|d'avoine)|pains? d'epices?)\b/, 'box'],
+  // « Sauce tomate », « sauce pour nouilles »: a jar, not what it goes with.
+  [/^sauces?\b/, 'can'],
   [/\b(gratins?|restes?|lasagnes?|quiches?|plats? prepares?)\b/, 'leftovers'],
   [/\b(conserves?|boites? de|pois chiches?|lentilles?|haricots? rouges?|concentre)\b/, 'can'],
   [/\b(petits? pois)\b/, 'peas'],
