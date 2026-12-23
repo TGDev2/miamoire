@@ -31,8 +31,9 @@ import { mealSlotOptions } from '../theme';
 import { useTimers } from '../timers/TimerProvider';
 import { TimerTray } from '../timers/TimerTrayView';
 import type { CookRoute } from './CookMode';
-import { quantityText } from './quantity';
+import { frenchNumber, quantityText } from './quantity';
 import { readSteps } from './recipeSteps';
+import { utensilsText } from './utensils';
 
 /**
  * L'écran d'une recette, qu'elle vienne d'une génération ou des enregistrées.
@@ -215,7 +216,7 @@ export function RecipeDetailView({
    */
   const [amounts, setAmounts] = useState<Record<string, string>>(() =>
     Object.fromEntries(
-      recipe.stockConsumptionProposal.map((line) => [line.key, String(line.quantity)]),
+      recipe.stockConsumptionProposal.map((line) => [line.key, frenchNumber(line.quantity)]),
     ),
   );
 
@@ -235,7 +236,7 @@ export function RecipeDetailView({
   function resetAmounts() {
     setAmounts(
       Object.fromEntries(
-        recipe.stockConsumptionProposal.map((line) => [line.key, String(line.quantity)]),
+        recipe.stockConsumptionProposal.map((line) => [line.key, frenchNumber(line.quantity)]),
       ),
     );
   }
@@ -460,7 +461,7 @@ export function RecipeDetailView({
   }
 
   const serves = `pour ${recipe.servings} ${recipe.servings > 1 ? 'personnes' : 'personne'}`;
-  const tools = (recipe.utensils ?? []).join(', ');
+  const tools = utensilsText(recipe.utensils);
   const cook = steps.length > 0 ? (
     <Button
       label="On fait ça"
@@ -482,7 +483,7 @@ export function RecipeDetailView({
           <>
             <BigTitle ground={ground}>{recipe.recipeName}</BigTitle>
             <Lead ground={ground}>
-              {`${recipe.preparationTime} minutes, ${serves}.${tools ? ` ${tools.charAt(0).toUpperCase()}${tools.slice(1)}.` : ''}`}
+              {`${recipe.preparationTime} minutes, ${serves}.${tools ? ` ${tools}.` : ''}`}
             </Lead>
           </>
         }
@@ -522,13 +523,14 @@ export function RecipeDetailView({
           const assumed = undefined !== assumedCut && 'none' !== assumedCut ? cutLabels.get(assumedCut) : undefined;
           const known = undefined === key ? undefined : learned[key];
           const canCorrect = undefined !== key && undefined === known && undefined !== assumed;
-          const detail = [
+          const said = [
             dated && dated.days < 7 ? whenText(dated.days, dated.useBy) : null,
             essential ? null : 'facultatif',
-            known ? `${inSentence(known)}, c'est noté` : assumed ? `${inSentence(assumed)} je suppose` : null,
+            known ? `${inSentence(known)}, c'est noté` : assumed ? `${inSentence(assumed)}, je suppose` : null,
           ]
             .filter(Boolean)
             .join(', ');
+          const detail = `${said.charAt(0).toUpperCase()}${said.slice(1)}${said && canCorrect ? '.' : ''}`;
 
           return (
             <FoodRow
@@ -562,10 +564,7 @@ export function RecipeDetailView({
                 <FoodRow
                   food="spice"
                   title={line.label}
-                  detail={[line.moment, line.technique, null === line.stock ? null : 'Pas dans le stock' === line.stock ? "Vous n'en avez pas" : `Pot : ${line.stock.toLowerCase()}`]
-                    .filter(Boolean)
-                    .join('. ')}
-                  trailing={line.dose || undefined}
+                  detail={[line.dose, line.moment, line.technique, line.warning].filter(Boolean).join('. ')}
                 />
                 {line.substitute !== null ? <Text style={[type.small, styles.muted]}>{line.substitute}</Text> : null}
                 {line.pairsWith.length > 0 ? (

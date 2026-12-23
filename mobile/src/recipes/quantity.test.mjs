@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { quantityText } from './quantity.ts';
+import { frenchNumber, quantityText } from './quantity.ts';
 
 test('a quantity reads as it is said in a kitchen', () => {
   assert.equal(quantityText(300, 'g'), '300 g');
@@ -11,7 +11,11 @@ test('a quantity reads as it is said in a kitchen', () => {
   assert.equal(quantityText(15, 'ml'), '15 ml');
   assert.equal(quantityText(1500, 'ml'), '1,5 l');
   assert.equal(quantityText(150, 'cl'), '1,5 l');
-  assert.equal(quantityText(0.75, 'l'), '0,75 l');
+  assert.equal(quantityText(0.75, 'l'), '75 cl');
+  assert.equal(quantityText(0.07, 'l'), '7 cl');
+  assert.equal(quantityText(0.6, 'kg'), '600 g');
+  assert.equal(quantityText(1.2, 'kg'), '1,2 kg');
+  assert.equal(frenchNumber(0.6), '0,6');
 });
 
 test('a piece has no unit to print', () => {

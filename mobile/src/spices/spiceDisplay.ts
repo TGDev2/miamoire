@@ -157,6 +157,8 @@ export interface SpiceSectionLine extends SpiceStepLine {
   moment: string | null;
   /** Le niveau du pot (« Moitié ») ou « Pas dans le stock » ; `null` quand le plan ne dit rien. */
   stock: string | null;
+  /** What to know before starting: no jar, or nearly nothing left in it. `null` when there is enough. */
+  warning: string | null;
   /** « À défaut : paprika fumé, dans votre stock » ; `null` sans substitut. */
   substitute: string | null;
   pairsWith: string[];
@@ -174,6 +176,12 @@ function adviceFor(spice: RecipeSpice, plan: Pick<RecipePlan, 'spiceAdvice'> | n
     lines.find((line) => line.label === spice.label) ??
     null
   );
+}
+
+function warningFor(advice: SpiceAdviceLine | null, gauge: LevelGauge | null): string | null {
+  if (advice === null) return null;
+  if (!advice.inStock) return "Vous n'en avez pas";
+  return gauge !== null && gauge.filled <= 1 ? `Pot ${gauge.label.toLowerCase()}` : null;
 }
 
 /** Une ligne par épice du plat : dose, moment, geste, niveau en stock, substitut et associations. */
@@ -194,6 +202,7 @@ export function spiceSection(
       ...stepLine(spice),
       moment: spice.step > 0 ? `À l’étape ${spice.step}` : null,
       stock: advice === null ? null : advice.inStock ? (gauge?.label ?? null) : 'Pas dans le stock',
+      warning: warningFor(advice, gauge),
       substitute:
         advice?.substitute != null ? `À défaut : ${advice.substitute.label.toLowerCase()}, dans votre stock` : null,
       pairsWith: Array.isArray(advice?.pairsWith) ? advice.pairsWith : [],

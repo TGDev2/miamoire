@@ -369,3 +369,13 @@ test('types.ts déclare SpiceLevelValue avec les cinq niveaux réglables, sans �
   const literals = [...match[1].matchAll(/'([a-z_]+)'/g)].map((found) => found[1]).sort();
   assert.deepEqual(literals, ['almost_empty', 'full', 'half', 'quarter', 'three_quarters']);
 });
+
+test('a jar is only mentioned when it is missing or nearly empty', async () => {
+  const { spiceSection } = await spiceDisplay();
+  const recipe = { spices: [{ label: 'Cumin', key: 'cumin', amount: 1, measure: 'pinch', technique: 'toast_dry', step: 1, how: '' }] };
+  const warning = (line) => spiceSection(recipe, { spiceAdvice: [{ label: 'Cumin', key: 'cumin', ...line }] })[0].warning;
+
+  assert.equal(warning({ inStock: true, level: 'full' }), null);
+  assert.equal(warning({ inStock: true, level: 'almost_empty' }), 'Pot presque vide');
+  assert.equal(warning({ inStock: false }), "Vous n'en avez pas");
+});
