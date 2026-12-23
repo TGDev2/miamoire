@@ -70,6 +70,13 @@
       ],
       "@react-native-community/datetimepicker",
       [
+        "expo-navigation-bar",
+        {
+          "enforceContrast": false,
+          "style": "dark"
+        }
+      ],
+      [
         "expo-camera",
         {
           "cameraPermission": "La caméra sert à scanner les codes-barres des produits que vous ajoutez à votre stock."

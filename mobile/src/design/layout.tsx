@@ -1,5 +1,5 @@
-import React from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useMemo, useRef, useState } from 'react';
+import { Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FoodDot } from './Plate';
@@ -10,7 +10,8 @@ import { corner, grounds, gutter, palette, space, textOn, touch, type, type Grou
 /**
  * A screen: the colored zone that says one thing, then the white sheet that
  * holds what to do about it. The whole page scrolls as one, and the sheet always
- * reaches the bottom of the phone.
+ * reaches the bottom of the phone. The clock keeps a plain strip behind it: the
+ * ground once the page has moved, white once the sheet is up there.
  */
 export function Screen({
   ground,
@@ -28,17 +29,48 @@ export function Screen({
   children?: React.ReactNode;
 }) {
   const insets = useSafeAreaInsets();
+  const scrolled = useRef(new Animated.Value(0)).current;
+  const [sheetTop, setSheetTop] = useState<number | null>(null);
+  const follow = useMemo(
+    () => Animated.event([{ nativeEvent: { contentOffset: { y: scrolled } } }], { useNativeDriver: 'web' !== Platform.OS }),
+    [scrolled],
+  );
+  const appears = (from: number, to: number) =>
+    scrolled.interpolate({ inputRange: [from, to], outputRange: [0, 1], extrapolate: 'clamp' });
+  const reached = null === sheetTop ? null : Math.max(1, sheetTop - insets.top);
 
   return (
     <View style={[styles.page, { backgroundColor: grounds[ground].base }]}>
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+      <Animated.ScrollView
+        contentContainerStyle={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+        onScroll={follow}
+        scrollEventThrottle={16}
+      >
         {hero}
         <View style={[styles.zone, { paddingTop: insets.top + space.md }]}>
           {hero ? <View style={styles.heroRoom}>{top}</View> : top}
           {zone}
         </View>
-        {children ? <View style={[styles.sheet, { paddingBottom: insets.bottom + space.xl }]}>{children}</View> : null}
-      </ScrollView>
+        {children ? (
+          <View
+            onLayout={({ nativeEvent }) => setSheetTop(nativeEvent.layout.y)}
+            style={[styles.sheet, { paddingBottom: insets.bottom + space.xl }]}
+          >
+            {children}
+          </View>
+        ) : null}
+      </Animated.ScrollView>
+      <Animated.View
+        pointerEvents="none"
+        style={[styles.strip, { height: insets.top, backgroundColor: grounds[ground].base, opacity: appears(0, 24) }]}
+      />
+      {null !== reached ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.strip, { height: insets.top, backgroundColor: palette.white, opacity: appears(reached - 1, reached) }]}
+        />
+      ) : null}
     </View>
   );
 }
@@ -73,11 +105,20 @@ export function TopBar({
 const LONG_TITLE = 30;
 /** A name that is a sentence of its own: smaller again, so that the action stays in view. */
 const VERY_LONG_TITLE = 58;
+/** The models sometimes write a whole menu. */
+const ENDLESS_TITLE = 82;
+
+/** The size a name can take without pushing everything else away. */
+export function titleSize(name: string, small = false) {
+  if (name.length > ENDLESS_TITLE) return type.dialog;
+  if (name.length > VERY_LONG_TITLE) return type.step;
+  return small || name.length > LONG_TITLE ? type.title : type.hero;
+}
 
 /** The one sentence of the screen. It says what is true, not what the screen is called. */
 export function BigTitle({ children, ground, small = false }: { children: string; ground: Ground; small?: boolean }) {
   return (
-    <Text accessibilityRole="header" style={[children.length > VERY_LONG_TITLE ? type.step : small || children.length > LONG_TITLE ? type.title : type.hero, { color: textOn(ground) }]}>
+    <Text accessibilityRole="header" style={[titleSize(children, small), { color: textOn(ground) }]}>
       {children}
     </Text>
   );
@@ -123,7 +164,7 @@ export function FoodRow({
       disabled={undefined === onPress}
       accessibilityRole={undefined === onPress ? 'text' : 'button'}
       accessibilityLabel={[title, detail, trailing, action].filter(Boolean).join(', ')}
-      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.row, undefined === food && styles.plainRow, pressed && styles.pressed]}
     >
       {food ? <FoodDot food={food} /> : null}
       <View style={styles.rowText}>
@@ -212,6 +253,7 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.6 },
 
   page: { flex: 1 },
+  strip: { position: 'absolute', top: 0, left: 0, right: 0 },
   scroll: { flexGrow: 1 },
   zone: { paddingHorizontal: gutter, paddingBottom: 28, gap: space.md },
   heroRoom: { height: 300, alignItems: 'flex-start' },
@@ -229,6 +271,8 @@ const styles = StyleSheet.create({
   },
 
   row: { minHeight: 64, paddingVertical: space.xs, flexDirection: 'row', alignItems: 'center', gap: 14 },
+  /** Without a drawing there is nothing to leave room for. */
+  plainRow: { minHeight: touch, marginVertical: -space.xs },
   rowText: { flex: 1 },
   action: { color: palette.ink, textDecorationLine: 'underline' },
   trailing: { flexShrink: 0, maxWidth: '40%', textAlign: 'right' },

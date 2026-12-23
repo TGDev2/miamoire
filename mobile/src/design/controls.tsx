@@ -92,7 +92,8 @@ export function RoundButton({
   onPress,
   fill = palette.white,
   color = palette.ink,
-  size = 56,
+  /** The height of a `Button`: they stand side by side. */
+  size = 60,
   disabled = false,
   style,
 }: {

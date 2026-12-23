@@ -272,7 +272,7 @@ function ListRow({
 }
 
 const styles = StyleSheet.create({
-  container: { padding: spacing.xl, paddingBottom: spacing.xxl * 2 },
+  container: { paddingHorizontal: spacing.xl, paddingBottom: spacing.xxl * 2 },
   flex: { flex: 1 },
   breakdown: { backgroundColor: grounds.lilac.base },
   advisorButton: { marginBottom: spacing.sm },
