@@ -17,6 +17,18 @@ test('without a known dish, a food of the recipe is shown', () => {
   assert.deepEqual(plateFor(recipe('Poêlée du soir', 'Sel', 'Carottes')), { dish: 'empty', food: 'carrot' });
 });
 
+test('what the name says first is what one eats', () => {
+  assert.deepEqual(plateFor(recipe('Filet mignon au four, riz et champignons')), { dish: 'empty', food: 'steak' });
+  assert.deepEqual(plateFor(recipe('Tourte aux pommes de terre et lardons')), { dish: 'tart' });
+  assert.deepEqual(plateFor(recipe('Gratin de crozets au reblochon')), { dish: 'gratin' });
+  assert.deepEqual(plateFor(recipe('Cocotte de paupiettes aux carottes')), { dish: 'stew' });
+  assert.deepEqual(plateFor(recipe('Salade de poulet croustillant')), { dish: 'leaves' });
+});
+
+test('a jar or a bottle is never the dish', () => {
+  assert.deepEqual(plateFor(recipe('Surprise au vin blanc', 'Crème fraîche', 'Oignons', 'Brocolis')), { dish: 'empty', food: 'broccoli' });
+});
+
 test('nothing recognised never draws a food that is not there', () => {
   assert.deepEqual(plateFor(recipe('Surprise du chef', 'Tofu')), { dish: 'cutlery' });
 });

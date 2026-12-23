@@ -11,9 +11,18 @@ const CRACKS = [
   { d: 'M234 300l98-26 64 54 104-22', width: 16 },
 ];
 
-function plateMarkup(ground: Ground, dish: DishArt, food: FoodArt | undefined, broken: boolean, aside: boolean): string {
+/** Where the edge of the screen or of the card cuts the plate: its food moves to what is left of it. */
+export type PlateView = 'whole' | 'left' | 'corner';
+
+const FOOD_PLACE: Record<PlateView, readonly [x: number, y: number, scale: number]> = {
+  whole: [130, 130, 5],
+  left: [84, 168, 4.7],
+  corner: [128, 222, 3.9],
+};
+
+function plateMarkup(ground: Ground, dish: DishArt, food: FoodArt | undefined, broken: boolean, view: PlateView): string {
   const { base, shade } = grounds[ground];
-  const [x, y, scale] = aside ? [84, 168, 4.7] : [130, 130, 5];
+  const [x, y, scale] = FOOD_PLACE[view];
   const content = undefined === food ? dishArt[dish] : `<g transform="translate(${x} ${y}) scale(${scale})">${foodArt[food]}</g>`;
   const cracks = broken
     ? CRACKS.map(
@@ -43,7 +52,7 @@ export const Plate = React.memo(function Plate({
   dish = 'empty',
   food,
   broken = false,
-  aside = false,
+  view = 'whole',
   style,
 }: {
   ground: Ground;
@@ -51,8 +60,7 @@ export const Plate = React.memo(function Plate({
   dish?: DishArt;
   food?: FoodArt;
   broken?: boolean;
-  /** The plate runs off the right edge: its food moves left to stay in view. */
-  aside?: boolean;
+  view?: PlateView;
   style?: StyleProp<ViewStyle>;
 }) {
   return (
@@ -62,14 +70,14 @@ export const Plate = React.memo(function Plate({
       importantForAccessibility="no-hide-descendants"
       accessibilityElementsHidden
     >
-      <SvgXml xml={plateMarkup(ground, dish, food, broken, aside)} width={size} height={size} />
+      <SvgXml xml={plateMarkup(ground, dish, food, broken, view)} width={size} height={size} />
     </View>
   );
 });
 
 /** The big plate at the top of a screen, cut by the right edge. */
-export function HeroPlate(props: Omit<React.ComponentProps<typeof Plate>, 'size' | 'aside' | 'style'>) {
-  return <Plate {...props} size={500} aside style={styles.hero} />;
+export function HeroPlate(props: Omit<React.ComponentProps<typeof Plate>, 'size' | 'view' | 'style'>) {
+  return <Plate {...props} size={500} view="left" style={styles.hero} />;
 }
 
 /** A food alone, on a round well: the start of every row. */

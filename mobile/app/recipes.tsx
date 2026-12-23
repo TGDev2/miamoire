@@ -160,8 +160,8 @@ function Card({
       accessibilityHint="Ouvre la recette"
       style={({ pressed }) => [styles.card, { backgroundColor: pressed ? grounds[ground].shade : grounds[ground].base }]}
     >
-      <Plate ground={ground} size={240} {...plateFor(recipe)} style={styles.plate} />
-      <Text style={[type.step, styles.name]}>{recipe.recipeName}</Text>
+      <Plate ground={ground} size={240} view="corner" {...plateFor(recipe)} style={styles.plate} />
+      <Text style={[recipe.recipeName.length > 70 ? type.section : recipe.recipeName.length > 40 ? type.dialog : type.step, styles.name]}>{recipe.recipeName}</Text>
       <Text style={[type.label, styles.ink]}>{line}</Text>
       {null !== note ? <Text style={[type.label, styles.ink]}>{note}</Text> : null}
     </Pressable>
