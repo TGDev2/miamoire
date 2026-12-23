@@ -30,48 +30,64 @@ export function isAlertPending(alertDate: Date | null, now: number): boolean {
   return alertDate !== null && alertDate.getTime() > now;
 }
 
-export function titleFor(
-  item: Pick<StockItem, 'effectiveUseByBasis'> & { variant: Pick<StockItem['variant'], 'name'> },
-): string {
+/** « 2026-07-29 » read locally, as in `alertDateFor`. */
+function dayOf(iso: string): Date {
+  const [year, month, day] = iso.split('-').map(Number);
+  return new Date(year, month - 1, day);
+}
+
+type AlertItem = Pick<StockItem, 'effectiveUseByBasis' | 'effectiveUseBy' | 'displayQuantity' | 'displayUnit'> & {
+  variant: Pick<StockItem['variant'], 'name'>;
+};
+
+/**
+ * The name comes first and stands alone: it is what the household typed, often
+ * plural, and no article or agreement can be guessed from it.
+ *
+ * The alert rings three days ahead, so the weekday names one day only, and
+ * « d'ici vendredi » includes Friday.
+ */
+export function titleFor(item: Pick<AlertItem, 'effectiveUseByBasis' | 'effectiveUseBy' | 'variant'>): string {
+  const { name } = item.variant;
+  const weekday = item.effectiveUseBy
+    ? dayOf(item.effectiveUseBy).toLocaleDateString('fr-FR', { weekday: 'long' })
+    : null;
+  const until = null === weekday ? 'bientôt' : `d'ici ${weekday}`;
+
   switch (item.effectiveUseByBasis) {
-    // A quality limit, not an expiry: no "périme" for frozen food.
+    // A quality limit, not an expiry: frozen food is never announced as lost.
     case 'frozen':
-      return `${item.variant.name} attend au congélateur depuis longtemps`;
+      return `${name} : toujours au congélateur`;
     case 'thawed':
-      return `${item.variant.name}, décongelé, est à consommer`;
+      return `${name}, décongelé : à manger ${until}`;
     case 'estimated':
-      return `${item.variant.name} est à vérifier`;
+      return `${name} : un coup d'œil ?`;
     case 'after_opening':
-      return `${item.variant.name}, entamé, périme bientôt`;
+      return `${name}, entamé : à finir ${until}`;
     default:
-      return `${item.variant.name} périme bientôt`;
+      return `${name} : à manger ${until}`;
   }
 }
 
 /**
  * Une date déduite d'une durée de conservation ne s'annonce pas comme une date
  * lue sur un emballage : « avant le 2 août » ferait jeter une salade encore bonne.
- * Une date issue de la durée après ouverture le dit tout autant : ce n'est pas
- * ce qui est imprimé sur l'emballage, mais ce que l'ouverture a changé.
  */
-export function bodyFor(
-  item: Pick<StockItem, 'displayQuantity' | 'displayUnit' | 'effectiveUseBy' | 'effectiveUseByBasis'>,
-): string {
-  const quantity = `${item.displayQuantity} ${item.displayUnit}`;
+export function bodyFor(item: Omit<AlertItem, 'variant'>): string {
+  const left = `Il en reste ${item.displayQuantity} ${item.displayUnit}.`;
   const date = item.effectiveUseBy
-    ? new Date(item.effectiveUseBy).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })
-    : '';
+    ? dayOf(item.effectiveUseBy).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })
+    : null;
+
+  if (null === date) return left;
 
   switch (item.effectiveUseByBasis) {
     case 'frozen':
-      return `Il reste ${quantity}. Qualité optimale jusqu'au ${date} : encore sain, à cuisiner sans tarder.`;
-    case 'thawed':
-      return `Il reste ${quantity}, décongelé : à consommer avant le ${date}.`;
-    case 'after_opening':
-      return `Il reste ${quantity}, entamé : à utiliser avant le ${date}.`;
+      return `${left} Meilleur avant le ${date}, toujours sain après.`;
     case 'estimated':
-      return `Il reste ${quantity}. Fraîcheur estimée jusqu'au ${date} : vérifiez avant de consommer.`;
+      return `${left} Tient sans doute jusqu'au ${date} : vérifiez avant de cuisiner.`;
+    // Read days later, the weekday of the title no longer says which one: the date does.
     default:
-      return `Il reste ${quantity} à consommer avant le ${date}.`;
+      return `${left} À manger jusqu'au ${date}.`;
   }
 }
