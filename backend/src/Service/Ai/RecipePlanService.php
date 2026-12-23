@@ -13,6 +13,7 @@ use App\Enum\Unit;
 use App\Repository\HouseholdProductVariantRepository;
 use App\Service\Ai\Safety\DietaryGuard;
 use App\Service\Ai\Safety\DietaryViolation;
+use App\Service\Ai\Safety\ExclusionText;
 use App\Service\Ai\Safety\ProductAllergenAssessor;
 use App\Service\Ai\Safety\RecipeSafetyFilter;
 use App\Service\Food\SpiceAdvisor;
@@ -76,6 +77,13 @@ final class RecipePlanService
             $labels[$key] = $variant->getCulinaryLabel();
         }
 
+        // A spice is deducted by its key like any other food, so its pot gets the
+        // same two checks. An unknown key is ignored here, never reassociated.
+        $spices = $this->spiceEntries($household, $recipe, $resolved);
+        foreach ($spices as $key => $variant) {
+            $labels[$key] ??= $variant->getCulinaryLabel();
+        }
+
         // Contrôle lexical : le même que celui appliqué à la génération, rejoué
         // sur le texte de la recette telle qu'elle est affichée aujourd'hui.
         $lexicalViolation = $guard->inspectFields($this->safetyFilter->inspectableFields($recipe, $labels));
@@ -85,7 +93,7 @@ final class RecipePlanService
         // contrôle lexical, comme avant.
         $strictAllergens = $this->strictAllergens($strictLabels);
 
-        foreach ($resolved as $key => $variant) {
+        foreach ($resolved + $spices as $key => $variant) {
             $line = $this->assessVariant($key, $labels[$key], $variant, $strictAllergens);
             if (null !== $line) {
                 $lines[] = $line;
@@ -122,7 +130,7 @@ final class RecipePlanService
             }
         }
 
-        foreach ($this->spiceEntries($household, $recipe, $resolved) as $key => $variant) {
+        foreach ($spices as $key => $variant) {
             $spiceKeys[$key] ??= $variant;
         }
 
@@ -317,10 +325,12 @@ final class RecipePlanService
         $byValue = [];
 
         foreach ($strictLabels as $label) {
-            $allergen = Allergen::fromExclusionText($this->normalizer->toWords($label));
-
-            if (null !== $allergen && [] !== $allergen->offTags()) {
-                $byValue[$allergen->value] = $allergen;
+            foreach (ExclusionText::parse($label, $this->normalizer) as $element) {
+                foreach ($element->families as $allergen) {
+                    if ([] !== $allergen->offTags()) {
+                        $byValue[$allergen->value] = $allergen;
+                    }
+                }
             }
         }
 

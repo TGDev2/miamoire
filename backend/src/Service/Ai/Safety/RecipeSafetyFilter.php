@@ -73,7 +73,7 @@ class RecipeSafetyFilter
             'les ingrédients à acheter' => $this->labels($recipe['missingIngredients'] ?? null),
             'les adaptations' => $this->substitutions($recipe['substitutions'] ?? null),
             'l\'étape' => $this->steps($recipe['steps'] ?? null),
-            'l\'épice' => $this->spices($recipe['spices'] ?? null),
+            'l\'épice' => $this->spices($recipe['spices'] ?? null, $inventoryLabels),
             'la déduction de stock' => $this->keyedLabels($recipe['stockConsumptionProposal'] ?? null, $inventoryLabels),
         ];
     }
@@ -144,11 +144,14 @@ class RecipeSafetyFilter
 
     /**
      * A spice can name an excluded food in its label (a blend) or in how it is
-     * used ("parsemer de cacahuètes").
+     * used ("parsemer de cacahuètes"). Its key designates the pot that is
+     * deducted, so the pot's real label is judged too, as in `keyedLabels()`.
+     *
+     * @param array<string, string> $inventoryLabels
      *
      * @return list<list<string>> one list of texts per spice
      */
-    private function spices(mixed $entries): array
+    private function spices(mixed $entries, array $inventoryLabels): array
     {
         if (!is_array($entries)) {
             return [];
@@ -165,6 +168,11 @@ class RecipeSafetyFilter
                 if (is_string($entry[$field] ?? null)) {
                     $texts[] = $entry[$field];
                 }
+            }
+
+            $key = is_string($entry['key'] ?? null) ? trim($entry['key']) : '';
+            if (isset($inventoryLabels[$key])) {
+                $texts[] = $inventoryLabels[$key];
             }
 
             $spices[] = $texts;

@@ -44,10 +44,15 @@ final class DietaryGuard
         return [] === $this->rules;
     }
 
-    /** @return list<string> */
+    /**
+     * The labels of the active exclusions, each one once: two rules may share a
+     * label (« lait » and « lactose »), and this list goes into the model's prompt.
+     *
+     * @return list<string>
+     */
     public function exclusions(): array
     {
-        return array_column($this->rules, 'exclusion');
+        return array_values(array_unique(array_column($this->rules, 'exclusion')));
     }
 
     /** Le premier manquement trouvé dans ce texte, ou `null` s'il est conforme. */
@@ -109,6 +114,10 @@ final class DietaryGuard
     }
 
     /**
+     * One rule per family an element names, plus one on the very food typed when
+     * the element says more than the name of a family: « noix de coco » excludes
+     * tree nuts, whose exceptions would otherwise let the coconut through.
+     *
      * @param list<string> $exclusions
      *
      * @return list<array{exclusion: string, patterns: list<string>, exceptions: list<string>}>
@@ -119,22 +128,20 @@ final class DietaryGuard
         $seen = [];
 
         foreach ($exclusions as $raw) {
-            $label = trim($raw);
-            if ('' === $label) {
-                continue;
+            foreach (ExclusionText::parse($raw, $this->normalizer) as $element) {
+                if (isset($seen[$element->food])) {
+                    continue;
+                }
+                $seen[$element->food] = true;
+
+                foreach ($element->families as $family) {
+                    $rules[] = $this->allergenRule($family, $element->food);
+                }
+
+                if (!$element->isFamilyName($this->normalizer)) {
+                    $rules[] = $this->freeTextRule($element->label, $element->food);
+                }
             }
-
-            $normalized = $this->normalizer->toWords($label);
-            if ('' === $normalized || isset($seen[$normalized])) {
-                continue;
-            }
-            $seen[$normalized] = true;
-
-            $allergen = Allergen::fromExclusionText($normalized);
-
-            $rules[] = null !== $allergen
-                ? $this->allergenRule($allergen, $normalized)
-                : $this->freeTextRule($label, $normalized);
         }
 
         return $rules;
@@ -152,7 +159,7 @@ final class DietaryGuard
      * Were 3 to run before 2, « pain sans gluten » would lose « sans gluten »
      * and keep « pain ».
      *
-     * @param string $exclusion the household's exclusion, normalised
+     * @param string $exclusion the element of the household's exclusion, normalised
      *
      * @return array{exclusion: string, patterns: list<string>, exceptions: list<string>}
      */
@@ -163,6 +170,7 @@ final class DietaryGuard
         $patterns = array_merge(
             array_map(fn (string $term) => $this->tolerantPattern($term), $allergen->terms()),
             array_map(fn (string $term) => $this->strictPattern($term), $allergen->strictTerms()),
+            array_map(fn (string $name) => $this->tolerantPattern($name), $allergen->familyNames()),
         );
 
         return [
@@ -170,20 +178,20 @@ final class DietaryGuard
             'patterns' => $patterns,
             'exceptions' => array_merge(
                 array_map(fn (string $phrase) => $this->tolerantPattern($phrase), $allergen->exceptions()),
-                array_map(fn (string $name) => $this->freeFromPattern($name), $this->familyNames($allergen, $exclusion)),
+                array_map(fn (string $name) => $this->freeFromPattern($name), $this->freeFromNames($allergen, $exclusion)),
                 array_map(fn (string $term) => $this->negatedMentionPattern($term), $terms),
             ),
         ];
     }
 
     /**
-     * The names that designate the whole family: its aliases minus those naming
-     * only a component, plus any alias the household wrote itself — whoever typed
+     * The names whose « sans » excuses the word before it: the aliases minus those
+     * naming only a component, plus any alias the household wrote itself — whoever typed
      * « lactose » accepts a « lait sans lactose ».
      *
      * @return list<string>
      */
-    private function familyNames(Allergen $allergen, string $exclusion): array
+    private function freeFromNames(Allergen $allergen, string $exclusion): array
     {
         $written = array_filter(
             $allergen->aliases(),
@@ -202,15 +210,40 @@ final class DietaryGuard
      * Aucun dérivé n'est deviné : on ne cherche que ce qui a été écrit. Inventer
      * des synonymes pour un terme inconnu produirait des rejets incompréhensibles.
      *
+     * The pattern and its « sans X » start from the same singular, so that
+     * « fraises » finds « coulis de fraise » and accepts « tarte sans fraise ».
+     *
      * @return array{exclusion: string, patterns: list<string>, exceptions: list<string>}
      */
-    private function freeTextRule(string $label, string $normalized): array
+    private function freeTextRule(string $label, string $food): array
     {
+        $singular = $this->singular($food);
+
         return [
             'exclusion' => $label,
-            'patterns' => [$this->tolerantPattern($normalized)],
-            'exceptions' => [$this->freeFromPattern($normalized)],
+            'patterns' => [$this->tolerantPattern($singular)],
+            'exceptions' => [$this->freeFromPattern($singular)],
         ];
+    }
+
+    /**
+     * Drops the final « s » or « x » of each word of more than four letters:
+     * `tolerantBody()` then accepts both numbers. A strict term keeps its form,
+     * « moules » is a mollusc and « moule » a cake tin.
+     */
+    private function singular(string $food): string
+    {
+        $strictTerms = array_merge(...array_map(
+            static fn (Allergen $family): array => $family->strictTerms(),
+            Allergen::cases(),
+        ));
+
+        return implode(' ', array_map(
+            static fn (string $word): string => mb_strlen($word) > 4 && !in_array($word, $strictTerms, true)
+                ? preg_replace('/[sx]$/', '', $word) ?? $word
+                : $word,
+            explode(' ', $food),
+        ));
     }
 
     /**

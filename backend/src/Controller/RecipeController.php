@@ -6,21 +6,18 @@ namespace App\Controller;
 
 use App\Entity\Household;
 use App\Entity\SavedRecipe;
-use App\Enum\Equipment;
-use App\Enum\FoodGroup;
-use App\Enum\MealTemperature;
 use App\Http\ApiPresenter;
 use App\Http\JsonPayload;
 use App\Http\ModelCall;
+use App\Http\RecipeRequestReader;
 use App\Http\RequestContext;
+use App\Repository\DinnerRepository;
 use App\Repository\MealPlanEntryRepository;
 use App\Repository\SavedRecipeRepository;
 use App\Service\Ai\Import\RecipeImportService;
-use App\Service\Ai\PriorityChoice;
 use App\Service\Ai\RecipeConfirmationService;
 use App\Service\Ai\RecipeNormalizer;
 use App\Service\Ai\RecipePlanService;
-use App\Service\Ai\RecipeRequest;
 use App\Service\Ai\RecipeSuggestionService;
 use App\Service\Ai\Safety\DietaryGuardFactory;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
@@ -45,10 +42,11 @@ class RecipeController extends AbstractApiController
         Request $request,
         RequestContext $context,
         RecipeSuggestionService $service,
+        RecipeRequestReader $reader,
         ApiPresenter $presenter,
     ): JsonResponse {
         $household = $context->household();
-        $result = $service->suggest($household, $this->recipeRequest(JsonPayload::fromRequest($request), $household));
+        $result = $service->suggest($household, $reader->read(JsonPayload::fromRequest($request), $household));
 
         // Le plan de chaque recette est un objet de service, pas encore une forme
         // JSON : `ApiPresenter` reste la seule source de vérité du contrat API.
@@ -70,11 +68,12 @@ class RecipeController extends AbstractApiController
         Request $request,
         RequestContext $context,
         RecipeSuggestionService $service,
+        RecipeRequestReader $reader,
     ): JsonResponse {
         $household = $context->household();
 
         return $this->json([
-            'prompt' => $service->manualPrompt($household, $this->recipeRequest(JsonPayload::fromRequest($request), $household)),
+            'prompt' => $service->manualPrompt($household, $reader->read(JsonPayload::fromRequest($request), $household)),
         ]);
     }
 
@@ -129,36 +128,6 @@ class RecipeController extends AbstractApiController
         ]);
     }
 
-    /** Le corps commun à `suggest` et `prompt` : une seule lecture, pour que l'export ne dérive pas. */
-    private function recipeRequest(JsonPayload $payload, Household $household): RecipeRequest
-    {
-        // Les exclusions du foyer s'appliquent par défaut, la requête peut les compléter.
-        $exclusions = array_values(array_unique(array_merge(
-            $household->getDietaryExclusionLabels(),
-            $payload->stringList('exclusions'),
-        )));
-
-        return new RecipeRequest(
-            people: max(1, min(20, $payload->int('people', 2) ?? 2)),
-            mealType: $payload->string('mealType'),
-            mealTemperature: $payload->enum('mealTemperature', MealTemperature::class),
-            maxMinutes: $payload->int('maxMinutes'),
-            // Réduits aux équipements connus : une chaîne inconnue était jusqu'ici
-            // recopiée telle quelle dans le prompt, autorisant le modèle à se
-            // servir d'un appareil qui n'existe pas.
-            equipment: Equipment::fromValues($payload->stringList('equipment')),
-            exclusions: $exclusions,
-            allowExtraIngredients: $payload->bool('allowExtraIngredients'),
-            // Facultatif : demander des recettes sans rien imposer reste le cas
-            // courant. Au plus 3 — le premier est une contrainte, les autres
-            // de simples préférences (voir RecipeRequest).
-            priorities: array_slice(PriorityChoice::listFrom($payload), 0, 3),
-            // Absent dans les applications antérieures : aucune contrainte de
-            // composition, comme avant.
-            foodGroups: FoodGroup::fromValues($payload->stringList('foodGroups')),
-        );
-    }
-
     /**
      * Applique la déduction après confirmation explicite de l'utilisateur.
      *
@@ -174,6 +143,7 @@ class RecipeController extends AbstractApiController
         RecipeNormalizer $normalizer,
         SavedRecipeRepository $savedRecipes,
         MealPlanEntryRepository $mealPlanEntries,
+        DinnerRepository $dinners,
     ): JsonResponse {
         $payload = JsonPayload::fromRequest($request);
         $household = $context->household();
@@ -194,6 +164,12 @@ class RecipeController extends AbstractApiController
             $recipe,
             $mealPlanEntry,
         );
+
+        // The phone knows whether this was dinner: the server has no idea of the
+        // household's time. Only said once the stock has really been updated.
+        if ($payload->bool('dinner')) {
+            $dinners->cooked($household, $payload->string('recipeName') ?? '');
+        }
 
         return $this->json($result);
     }

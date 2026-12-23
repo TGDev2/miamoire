@@ -208,9 +208,9 @@ Il n'existe **aucune route qui énumère les foyers** : on rejoint un foyer par 
 code, jamais en le choisissant dans une liste. La création et l'adhésion, seuls
 points d'entrée ouverts sans code, sont limitées en débit par adresse IP.
 
-Les deux routes qui appellent un modèle — quota gratuit ou clé payante — sont
-plafonnées à la fois **par foyer et par adresse IP** : `POST /recipes/suggest` à
-30 appels par heure, `POST /grocery-returns/receipt` à 10 par heure. Le plafond par
+Les trois routes qui appellent un modèle — quota gratuit ou clé payante — sont
+plafonnées à la fois **par foyer et par adresse IP** : `POST /recipes/suggest`
+et `POST /dinner` à 30 appels par heure ensemble, `POST /grocery-returns/receipt` à 10 par heure. Le plafond par
 adresse compte : créer un foyer étant public, un plafond par foyer seul se
 contournerait en en créant d'autres. L'action porte l'attribut `#[ModelCall]` ;
 `ModelCallThrottleListener` authentifie le foyer **avant** de consommer quoi que ce
@@ -358,7 +358,8 @@ Trois règles (`SpiceConsumptionPlanner`) :
 - **une épice ne bloque jamais tant que le pot n'est pas vide** : quand la dose
   dépasse ce qui reste (lu sous verrou), elle est plafonnée au reste ; vide ou sans
   lot, elle donne une ligne à zéro. Le tout ou rien ne vaut que pour les autres
-  aliments ;
+  aliments. Cette règle parle de la quantité, pas des exclusions : un pot que les
+  exclusions du foyer refusent bloque la confirmation, plein ou vide ;
 - **la même règle pour une ligne de `stockConsumptionProposal` qui vise une épice**
   (recette v1, ancienne application) ;
 - **une épice n'est jamais déduite deux fois** : présente dans `spices` et dans la
@@ -369,7 +370,8 @@ l'ancienne application lit), un `shortfall` toujours nul et `spiceLevelAfter`, l
 niveau du pot après coup. Les doses entrent dans l'empreinte de la clé d'opération :
 la même clé rejouée avec un autre document est refusée. Le plan de préparation suit
 la même règle : une épice entamée ne met pas la recette « à acheter », une épice vide
-est signalée sans changer le statut.
+est signalée sans changer le statut. Là encore, il s'agit de la quantité : les exclusions
+jugent un pot vide comme un pot plein.
 
 Sur le téléphone, un pot d'épice se lit à son **niveau** (jauge de cinq segments, « Niveau :
 Moitié »), jamais en grammes ; la fiche propose cinq puces pour le réajuster d'un appui, et la
@@ -428,6 +430,23 @@ d'un vrai foyer en compte 115 aux noms de fiches Open Food Facts. Chaque puce
 prenait toute la largeur : il fallait **huit balayages** pour atteindre « Proposer
 3 recettes ». Un réglage facultatif ne doit pas enterrer l'action principale de
 l'écran qui le porte.
+
+## Le plat du soir
+
+`/api/dinner` prépare le dîner du foyer. Un appel au modèle par jour et par foyer donne
+jusqu'à trois recettes, gardées sur le serveur (table `dinner`, une ligne par foyer) et servies
+à tous les téléphones, sans nouvel appel. C'est le téléphone qui demande la préparation : rien
+ne tourne la nuit, l'hébergement gratuit met le serveur en veille.
+
+- **Un seul appel, même à deux.** `DinnerRepository::claim()` prend la préparation en une seule
+  instruction SQL ; l'autre téléphone attend le même résultat. Une préparation abandonnée se
+  reprend après trois minutes.
+- **Jamais un plat devenu impossible.** Le verdict n'est pas gardé : à chaque lecture, stock et
+  exclusions sont revérifiés, et une idée qui ne peut plus se cuisiner disparaît.
+- **Le dîner fait, plus rien n'est préparé** : une confirmation de recette envoyée avec
+  `dinner: true` clôt la soirée.
+- **La raison d'un échec** n'est montrée que si elle s'adresse au foyer (« toutes écartées »),
+  jamais un message d'exploitation.
 
 ## Enregistrer une recette
 
@@ -632,12 +651,20 @@ pot et les conseils d'épices (`spiceShelf`, `spiceAdvice`) viennent du code : u
 substitut proposé n'est jamais une épice que les exclusions du foyer écartent.
 
 Un troisième contrôle a lieu **à la confirmation** : une proposition ancienne, reçue
-avant qu'une allergie ne soit déclarée, ne peut pas déduire un aliment exclu.
+avant qu'une allergie ne soit déclarée, ne peut pas déduire un aliment exclu. Le pot
+d'une épice y est contrôlé par sa clé, comme tout autre aliment : sa fiche (allergie stricte) et
+son vrai libellé, pas seulement le nom que la recette lui donne. En allergie stricte, un
+pot saisi à la main, de composition inconnue, donne donc « sécurité non vérifiable » et
+bloque la confirmation. Une clé qui ne désigne aucune épice du foyer reste ignorée.
 
 Un allergène ne se nomme presque jamais par son nom — personne n'écrit « arachide »
 dans une recette, on y lit « beurre de cacahuète » ou « satay ». `App\Enum\Allergen`
 fait cette traduction pour les 14 allergènes réglementaires et quelques régimes, et
 c'est elle qui fait tout le travail.
+
+Le nom de la famille est cherché lui aussi : « fruits de mer », lu dans une recette, est
+trouvé par l'exclusion crustacés comme par l'exclusion mollusques. Un mot qui nomme un
+régime n'est pas un aliment : « végétarien » n'est pas de la viande.
 
 Deux pièges symétriques, tous deux couverts par des contre-exemples testés un par un :
 
@@ -652,12 +679,29 @@ Deux pièges symétriques, tous deux couverts par des contre-exemples testés un
 | « lait **sans** lactose » → lait | « riz **au lieu de** pâtes » → poisson |
 | « jambon **sans** couenne » → porc | « œuf **à la coque** » → mollusque |
 | « brie », « penne » → lait, gluten | « nouilles de riz » → gluten |
+| « brandade de morue » → poisson | « gratin végétarien » → viande |
+| « risotto aux fruits de mer » → crustacé, mollusque | « salami de dinde » → porc |
 
 « sans X » n'excuse le mot qui précède que si X nomme **toute la famille** :
 « pain sans gluten » est accepté, mais « lait sans lactose » reste du lait, car le
 lactose n'est qu'un composant du lait. Un « sans » suivi d'un simple membre retire
 seulement la mention niée : « brownie sans beurre » ne cite pas de beurre. Le foyer qui
 a lui-même saisi « lactose » accepte en revanche le lait sans lactose.
+
+Une exclusion saisie à la main agit **en entier**. Elle est découpée (« et », « ou »,
+virgule, point-virgule, « / », « + », « & »), les mots d'introduction (« allergie aux »,
+« sans ») sont ignorés, et chaque famille nommée s'applique : « poisson et crustacés »
+exclut les deux, pour les recettes comme pour les fiches produit. Un nom précis n'ajoute
+pas une famille qu'il ne vise pas : « lait de soja » exclut le soja, pas le lait.
+
+L'aliment tapé reste exclu même s'il est une exception de la famille : la ligne « noix de
+coco » du tableau vaut pour l'exclusion « fruits à coque » ; le foyer qui saisit « noix de
+coco » exclut la noix de coco, et les fruits à coque avec elle.
+
+Un terme que le dictionnaire ne connaît pas est cherché sans synonyme, mais le pluriel est
+toléré dans les deux sens pour un mot de plus de quatre lettres : « fraises » trouve
+« coulis de fraise », et « fraise » trouve « tarte aux fraises ». Un mot réservé à sa forme
+exacte la garde : « moules » ne trouve pas « moule à gâteau ».
 
 Le faux négatif met quelqu'un en danger ; le faux positif rend le contrôle
 inutilisable, donc pousse à le désactiver — ce qui revient au premier cas.
@@ -1473,9 +1517,9 @@ périme plus tôt.
 Toutes les routes sont sous `/api`. **Trois** sont publiques, et elles seules : santé,
 création, adhésion — c'est-à-dire ce qui précède l'accès à un foyer. Toutes les autres
 exigent `X-Household` **et** `X-Household-Key` ; celles qui écrivent exigent en plus
-`X-Member`. Les deux routes qui appellent un modèle, `POST /recipes/suggest` et
-`POST /grocery-returns/receipt`, sont en plus plafonnées par foyer et par adresse IP
-(30 et 10 appels par heure) : au-delà, `429` et
+`X-Member`. Les trois routes qui appellent un modèle, `POST /recipes/suggest`, `POST /dinner`
+et `POST /grocery-returns/receipt`, sont en plus plafonnées par foyer et par adresse IP
+(30 appels par heure pour les deux premières ensemble, 10 pour la dernière) : au-delà, `429` et
 `{"error": "Trop de demandes en peu de temps. Réessayez dans quelques minutes."}`.
 
 Cette règle était écrite ici avant d'être tenue : les trois routes `/products` ne
@@ -1516,10 +1560,12 @@ voir une dépendance qu'un contrôleur a simplement oublié de déclarer.
 | `GET` | `/inventory/summary` | Inventaire agrégé par ingrédient |
 | `GET` | `/inventory/cut-queue` | In-stock meat and fish whose cut is unknown |
 | `POST` | `/recipes/suggest` | 3 propositions (aucune écriture) ; `priorities` impose jusqu'à 3 aliments et, facultativement, la quantité à écouler de chacun |
+| `GET` | `/dinner` | Le plat du soir du foyer : son état (`none`, `preparing`, `ready`, `failed`, `cooked`) et les idées encore réalisables. Aucun modèle sollicité |
+| `POST` | `/dinner` | Le prépare s'il n'y en a pas, avec le corps de `/recipes/suggest` ; sinon rend ce qui est déjà prêt |
 | `POST` | `/recipes/prompt` | Même corps que `/recipes/suggest` : la consigne et l'inventaire en un texte à coller dans un autre assistant ; chaque recette de la réponse se termine par un bloc d'import. Aucun modèle sollicité, aucune écriture |
 | `POST` | `/recipes/modification-prompt` | `{savedRecipeId}` ou `{recipe}` : une recette et l'inventaire, à faire modifier par un autre assistant. Aucune écriture |
 | `POST` | `/recipes/import` | `{text}` : lit les recettes collées depuis un autre assistant, les rattache au stock, refuse celles qui enfreignent une exclusion. Aucune écriture : on garde la sienne avec `POST /recipes/saved` |
-| `POST` | `/recipes/confirm` | Applique la déduction après confirmation |
+| `POST` | `/recipes/confirm` | Applique la déduction après confirmation ; `dinner: true` dit que c'était le dîner |
 | `GET` `POST` | `/recipes/saved` | Recettes conservées par le foyer ; enregistrement idempotent |
 | `GET` `DELETE` | `/recipes/saved/{id}` | Une recette enregistrée, et son retrait |
 

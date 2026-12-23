@@ -17,6 +17,7 @@ use App\Enum\FoodNature;
 use App\Enum\ProductTrait;
 use App\Enum\SpiceLevel;
 use App\Service\Ai\RecipePlan;
+use App\Service\Dinner\DinnerView;
 use App\Service\Food\CutSuggestion;
 use App\Service\Food\FoodCutLexicon;
 use App\Service\Food\FoodTermMatcher;
@@ -341,6 +342,24 @@ class ApiPresenter
             'evaluatedAt' => $plan->evaluatedAt->format(\DATE_ATOM),
             // Recomputed with the plan, never stored.
             'spiceAdvice' => $plan->spiceAdvice,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public function dinner(DinnerView $view): array
+    {
+        return [
+            'state' => $view->state->value,
+            'id' => $view->id,
+            'ideas' => array_map(
+                fn (array $idea): array => [
+                    'index' => $idea['index'],
+                    'recipe' => [...$idea['recipe'], 'plan' => $this->recipePlan($idea['plan'])],
+                ],
+                $view->ideas,
+            ),
+            'failure' => $view->failure,
+            'cookedName' => $view->cookedName,
         ];
     }
 
