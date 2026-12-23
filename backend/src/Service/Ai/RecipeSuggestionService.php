@@ -919,8 +919,10 @@ class RecipeSuggestionService
             `frozen` est au congélateur : son `useBy` est une date de QUALITÉ, pas de
             sécurité, car un aliment congelé reste sain ; `pastBest` y signale un aliment
             congelé depuis plus longtemps que conseillé, encore sain, à écouler sans
-            urgence. Une recette qui emploie une part `frozen` prévoit sa décongélation,
-            la veille au réfrigérateur, ou une cuisson directe quand l'aliment s'y prête.
+            urgence. Une recette qui emploie une part `frozen` se cuisine AUJOURD'HUI :
+            cuisson directe quand l'aliment s'y prête, sinon décongélation du jour (micro-ondes,
+            ou eau froide dans un emballage étanche, puis cuisson aussitôt). N'écris jamais
+            « la veille » : il est trop tard.
             Une ligne dont
             `deadlines` compte plusieurs parts a des lots aux échéances différentes —
             250 g à utiliser demain, 1 kg scellé plus tard, par exemple : ne traite jamais
@@ -952,6 +954,10 @@ class RecipeSuggestionService
             Signification des `cut` :
 
             {$cuts}
+
+            `recipeName` se lit d'un coup d'œil : 45 caractères au plus, le plat et un ou deux
+            aliments (« Paupiettes au vin blanc »), sans liste d'accompagnements ni adjectif
+            de menu. Le reste va dans `summary`.
 
             Règles impératives :
 

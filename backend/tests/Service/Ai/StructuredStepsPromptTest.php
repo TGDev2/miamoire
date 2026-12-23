@@ -73,6 +73,16 @@ class StructuredStepsPromptTest extends KernelTestCase
         return self::flat($request['systemPrompt']);
     }
 
+    /** The household cooks now, and reads the name on a phone. */
+    public function testARecipeCanBeCookedTodayAndHasAShortName(): void
+    {
+        $prompt = $this->systemPrompt();
+
+        self::assertStringContainsString("se cuisine AUJOURD'HUI", $prompt);
+        self::assertStringContainsString("N'écris jamais « la veille »", $prompt);
+        self::assertStringContainsString("`recipeName` se lit d'un coup d'œil : 45 caractères au plus", $prompt);
+    }
+
     private static function flat(string $text): string
     {
         return trim((string) preg_replace('/\s+/u', ' ', $text));
