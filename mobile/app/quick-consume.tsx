@@ -1,325 +1,231 @@
-import { useFocusEffect } from 'expo-router';
-import React, { useCallback, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { api, generateOperationKey } from '../src/api/client';
-import { keepsOperationKey } from '../src/api/operationKeys';
-import type { QuickConsumeCandidate } from '../src/api/types';
+import { loadFailureText } from '../src/api/loadFailure';
+import { createOperationKeys } from '../src/api/operationKeys';
+import type { StockItem } from '../src/api/types';
 import { useFeedback } from '../src/components/Feedback';
-import { Badge, Button, Card, EmptyState, ErrorBanner, Loader, Stamp } from '../src/components/ui';
-import { deadlineOf } from '../src/deadline';
+import { Button, Field } from '../src/design/controls';
+import { artFor } from '../src/design/foods';
+import { Pictogram } from '../src/design/icons';
+import { BigTitle, Lead, ListScreen, Notice, Screen, TopBar } from '../src/design/layout';
+import { FoodDot, HeroPlate } from '../src/design/Plate';
+import { Breakdown, Waiting } from '../src/design/states';
+import { corner, palette, space, type } from '../src/design/tokens';
 import * as haptics from '../src/haptics';
-import { colors, radius, spacing, text, thermalFor } from '../src/theme';
+import { parseQuantity } from '../src/recipes/usedFoods';
+import { amountText, matches, nameOf, oneLess, rowDetail } from '../src/stock/stockText';
+
+/** One shows a food, the other finds any of them: enough to answer, short enough to read. */
+const FOUND = 12;
 
 /**
- * Le parcours permanent pour une consommation ordinaire — un yaourt, un peu de
- * lait — qui n'a jamais commencé par une recette et n'a rien d'urgent. Sans ce
- * geste rapide, ces événements fréquents restaient non déclarés, et c'était à
- * « Vérifier mon stock » de rattraper la dérive après coup.
+ * « Qu'avez-vous mangé ? » A yogurt, a bit of milk: what never starts from a recipe
+ * and is forgotten if noting it takes more than two taps.
  */
-export default function QuickConsumeScreen() {
+export default function QuickMealScreen() {
+  const router = useRouter();
   const { notify } = useFeedback();
 
-  const [items, setItems] = useState<QuickConsumeCandidate[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  /**
-   * L'identifiant du lot en cours, et non un booléen : un seul drapeau gelait
-   * les quarante boutons de l'écran sans dire lequel travaillait.
-   */
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [amounts, setAmounts] = useState<Record<string, string>>({});
+  const [likely, setLikely] = useState<StockItem[] | null>(null);
+  const [stock, setStock] = useState<StockItem[]>([]);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [needle, setNeedle] = useState('');
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [other, setOther] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const keys = useRef(createOperationKeys(generateOperationKey)).current;
 
-  const operationKeys = useRef(new Map<string, string>());
+  const load = useCallback(async () => {
+    setFailure(null);
+    try {
+      const [candidates, all] = await Promise.all([api.quickConsumeCandidates(), api.stockItems()]);
+      setLikely(candidates.items.map(({ stockItem }) => stockItem));
+      setStock(all.items);
+      setOpenId((current) => current ?? candidates.items[0]?.stockItem.id ?? null);
+    } catch (exception) {
+      setFailure(loadFailureText(exception));
+    }
+  }, []);
 
-  function operationKeyFor(itemId: string, actionId: string): string {
-    const mapKey = `${itemId}:${actionId}`;
-    const existing = operationKeys.current.get(mapKey);
-    if (existing) return existing;
-
-    const key = generateOperationKey();
-    operationKeys.current.set(mapKey, key);
-    return key;
-  }
-
-  // Le stock change depuis d'autres écrans : on recharge à chaque retour sur l'onglet.
   useFocusEffect(
     useCallback(() => {
-      setLoadError(null);
-      void api
-        .quickConsumeCandidates()
-        .then((response) => setItems(response.items))
-        .catch((exception) => {
-          setLoadError(exception instanceof Error ? exception.message : 'Chargement impossible.');
-        });
-    }, []),
+      void load();
+    }, [load]),
   );
 
-  function removeItem(itemId: string) {
-    setItems((current) => (current ?? []).filter((candidate) => candidate.stockItem.id !== itemId));
-    setExpandedId((current) => (current === itemId ? null : current));
-    // Sans cette purge, revenir sur l'écran repréremplissait le champ « Autre
-    // quantité » avec le chiffre saisi pour la fois précédente.
-    setAmounts((current) => {
-      const { [itemId]: removed, ...rest } = current;
-      return rest;
-    });
+  const wanted = needle.trim();
+  const found = useMemo(
+    () => stock.filter((item) => matches(item, { needle: wanted, location: null, category: null, day: null })).slice(0, FOUND),
+    [stock, wanted],
+  );
+  const close = () => (router.canGoBack() ? router.back() : router.replace('/today'));
+
+  if (null === likely) {
+    if (null === failure) return <Waiting ground="coral" />;
+    return <Breakdown title="Impossible de lire vos placards" message={failure} onRetry={() => void load()} onBack={close} />;
   }
 
-  async function run(
-    itemId: string,
-    actionId: string,
-    /** Ce qui vient de se passer, au passé. La carte disparaît sans cela sans un mot. */
-    message: string,
-    action: (operationKey: string) => Promise<unknown>,
-  ) {
-    setActionError(null);
-    setBusyId(itemId);
-    const operationKey = operationKeyFor(itemId, actionId);
-
+  async function eat(item: StockItem, gesture: string, action: (operationKey: string) => Promise<unknown>) {
+    haptics.tap();
+    setError(null);
+    setBusy(true);
+    const place = `${item.id}:${gesture}`;
     try {
-      await action(operationKey);
-      operationKeys.current.delete(`${itemId}:${actionId}`);
-      removeItem(itemId);
+      await action(keys.keyFor(place));
+      keys.succeeded(place);
       haptics.success();
-      notify(message);
+      notify(`C'est noté : ${nameOf(item)}`);
+      setOther(null);
+      setOpenId(null);
+      setNeedle('');
+      await load();
     } catch (exception) {
-      if (!keepsOperationKey(exception)) {
-        operationKeys.current.delete(`${itemId}:${actionId}`);
-      }
-      setActionError(exception instanceof Error ? exception.message : 'Action impossible.');
+      keys.failed(place, exception);
+      setError(loadFailureText(exception));
     } finally {
-      setBusyId(null);
+      setBusy(false);
     }
   }
 
-  function confirmOtherQuantity(candidate: QuickConsumeCandidate) {
-    const itemId = candidate.stockItem.id;
-    const raw = amounts[itemId] ?? '';
-    const value = Number(raw.replace(',', '.'));
-
-    if (!Number.isFinite(value) || value <= 0) {
-      setActionError('Indiquez une quantité valide.');
+  function eatOther(item: StockItem) {
+    const quantity = parseQuantity(other ?? '');
+    if (null === quantity || quantity <= 0) {
+      setError('Dites-moi combien, même à peu près.');
       return;
     }
-
-    void run(
-      itemId,
-      'other-quantity',
-      `${candidate.stockItem.variant.culinaryLabel} — ${value} ${candidate.stockItem.displayUnit} retirés`,
-      (operationKey) => api.consume(itemId, { mode: 'quantity', quantity: value }, operationKey),
-    );
+    void eat(item, `other-${quantity}`, (key) => api.consume(item.id, { mode: 'quantity', quantity }, key));
   }
 
-  if (null === items && !loadError) {
-    return <Loader label="Recherche de ce qui a pu être utilisé" />;
-  }
-
-  if (loadError) {
+  if (0 === stock.length) {
     return (
-      <View style={styles.container}>
-        <ErrorBanner message={loadError} />
-      </View>
+      <Screen
+        ground="coral"
+        hero={<HeroPlate ground="coral" />}
+        top={<TopBar picto="close" onPress={close} />}
+        zone={
+          <>
+            <BigTitle ground="coral">Vos placards sont vides</BigTitle>
+            <Lead ground="coral">{"Il n'y a rien à en retirer."}</Lead>
+          </>
+        }
+      >
+        <Button label="Revenir" onPress={close} />
+      </Screen>
     );
   }
 
-  if (0 === items?.length) {
-    return (
-      <View style={styles.container}>
-        <EmptyState
-          icon="silverware-fork-knife"
-          title="Rien à signaler pour l'instant"
-          description="Aucun produit entamé, consulté ou consommé récemment ne ressort. Ouvrez une fiche depuis le stock pour la retrouver ici."
-        />
-      </View>
-    );
-  }
+  const shown = '' === wanted ? likely : found;
 
   return (
-    // Le champ « Autre quantité » et son bouton « Confirmer » sont sur la même
-    // ligne : sans cela, le premier appui sur « Confirmer » ne faisait que
-    // replier le clavier, et il en fallait un second.
-    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-      <ErrorBanner message={actionError} />
+    <KeyboardAvoidingView style={styles.flex} behavior={Platform.select({ ios: 'padding', default: undefined })}>
+      <ListScreen<StockItem, { title: string }>
+        ground="coral"
+        top={<TopBar picto="close" onPress={close} />}
+        zone={
+          <>
+            <BigTitle ground="coral" small>
+              {"Qu'avez-vous mangé ?"}
+            </BigTitle>
+            <Field label="Chercher un aliment" value={needle} onChangeText={setNeedle} autoCorrect={false} onGround />
+          </>
+        }
+        sections={shown.length > 0 ? [{ title: '' === wanted ? 'Sans doute' : 'Dans vos placards', data: shown }] : []}
+        keyOf={({ id }) => id}
+        renderItem={(item) => {
+          const open = item.id === openId;
+          const { request } = oneLess(item);
+          const single = item.isDiscreteUnit || item.numberOfPackages > 1 || null !== item.openPackageQuantity;
 
-      {(items ?? []).map((candidate) => (
-        <QuickConsumeCard
-          key={candidate.stockItem.id}
-          candidate={candidate}
-          busy={busyId === candidate.stockItem.id}
-          expanded={expandedId === candidate.stockItem.id}
-          amount={amounts[candidate.stockItem.id] ?? ''}
-          onChangeAmount={(value) =>
-            setAmounts((current) => ({ ...current, [candidate.stockItem.id]: value }))
-          }
-          onToggleOtherQuantity={() =>
-            setExpandedId((current) => (current === candidate.stockItem.id ? null : candidate.stockItem.id))
-          }
-          onConfirmOtherQuantity={() => confirmOtherQuantity(candidate)}
-          onOnePackage={() =>
-            run(
-              candidate.stockItem.id,
-              'one-package',
-              `${candidate.stockItem.variant.culinaryLabel} — un de moins`,
-              (operationKey) => api.consume(candidate.stockItem.id, { mode: 'package' }, operationKey),
-            )
-          }
-          onHalf={() =>
-            run(
-              candidate.stockItem.id,
-              'half',
-              `${candidate.stockItem.variant.culinaryLabel} — corrigé à la moitié`,
-              (operationKey) =>
-                api.correct(
-                  candidate.stockItem.id,
-                  { fillLevel: 'half' },
-                  operationKey,
-                  candidate.stockItem.revision,
-                ),
-            )
-          }
-          onFinished={() =>
-            run(
-              candidate.stockItem.id,
-              'finished',
-              `${candidate.stockItem.variant.culinaryLabel} — terminé`,
-              (operationKey) => api.consume(candidate.stockItem.id, { mode: 'all' }, operationKey),
-            )
-          }
-        />
-      ))}
-    </ScrollView>
-  );
-}
-
-function QuickConsumeCard({
-  candidate,
-  busy,
-  expanded,
-  amount,
-  onChangeAmount,
-  onToggleOtherQuantity,
-  onConfirmOtherQuantity,
-  onOnePackage,
-  onHalf,
-  onFinished,
-}: {
-  candidate: QuickConsumeCandidate;
-  busy: boolean;
-  expanded: boolean;
-  amount: string;
-  onChangeAmount: (value: string) => void;
-  onToggleOtherQuantity: () => void;
-  onConfirmOtherQuantity: () => void;
-  onOnePackage: () => void;
-  onHalf: () => void;
-  onFinished: () => void;
-}) {
-  const item = candidate.stockItem;
-  const deadline = deadlineOf(item);
-
-  return (
-    <Card level={thermalFor(deadline.days, deadline.basis)} style={styles.card}>
-      <View style={styles.headerRow}>
-        <View style={styles.flex}>
-          <Text style={text.heading}>{item.variant.culinaryLabel}</Text>
-          {item.variant.brand ? <Text style={[text.small, styles.brand]}>{item.variant.brand}</Text> : null}
-        </View>
-        <Stamp days={deadline.days} date={deadline.date} estimated={deadline.estimated} basis={deadline.basis} />
-      </View>
-
-      <Text style={[text.data, styles.meta]}>
-        {item.quantityIsEstimated ? '~' : ''}
-        {item.displayQuantity} {item.displayUnit} · {item.storageLocationLabel}
-      </Text>
-
-      <View style={styles.reasons}>
-        {candidate.reasons.map((reason) => (
-          <Badge key={reason.code} label={reason.label} level="calm" />
-        ))}
-      </View>
-
-      <View style={styles.row}>
-        {/* Un produit frais n'a pas d'exemplaire : on en retire un — une courgette,
-            une portion — pas « un exemplaire ». Le geste serveur est le même. */}
-        <Button
-          label={
-            item.variant.nature === 'fresh'
-              ? item.isDiscreteUnit
-                ? `Un(e) ${item.unitLabel === 'unité' ? item.variant.name.toLowerCase() : item.unitLabel}`
-                : 'Une portion'
-              : 'Un exemplaire'
-          }
-          onPress={onOnePackage}
-          disabled={busy}
-          style={styles.rowItem}
-        />
-        {/* « Environ la moitié » corrige ce qu'il reste, « Terminé » retire
-            tout : deux gestes de natures opposées, rendus jusqu'ici avec
-            exactement le même poids et les mêmes mots. Le verbe les sépare. */}
-        <Button
-          label="Il en reste la moitié"
-          variant="secondary"
-          onPress={onHalf}
-          disabled={busy}
-          style={styles.rowItem}
-        />
-      </View>
-      <View style={styles.row}>
-        <Button
-          label="J'ai tout fini"
-          variant="secondary"
-          onPress={onFinished}
-          disabled={busy}
-          style={styles.rowItem}
-        />
-        <Button
-          label="Autre quantité"
-          variant="ghost"
-          onPress={onToggleOtherQuantity}
-          disabled={busy}
-          style={styles.rowItem}
-        />
-      </View>
-
-      {expanded ? (
-        <View style={styles.amountRow}>
-          <TextInput
-            value={amount}
-            onChangeText={onChangeAmount}
-            keyboardType="decimal-pad"
-            placeholder={`Quantité en ${item.unitLabel}`}
-            placeholderTextColor={colors.inkMuted}
-            style={styles.amountInput}
-          />
-          <Button label="Confirmer" onPress={onConfirmOtherQuantity} disabled={busy} style={styles.amountButton} />
-        </View>
-      ) : null}
-    </Card>
+          return (
+            <View style={open && styles.open}>
+              <Pressable
+                onPress={() => {
+                  haptics.select();
+                  setOpenId(open ? null : item.id);
+                  setOther(null);
+                  setError(null);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`${nameOf(item)}, ${rowDetail(item)}`}
+                accessibilityState={{ expanded: open }}
+                style={styles.row}
+              >
+                <FoodDot food={artFor(nameOf(item), Boolean(item.spice))} fill={open ? palette.white : palette.mist} />
+                <View style={styles.flex}>
+                  <Text style={[type.row, styles.ink]}>{nameOf(item)}</Text>
+                  <Text style={[type.small, styles.muted]}>{rowDetail(item)}</Text>
+                </View>
+                <Pictogram name={open ? 'down' : 'right'} size={22} weight={3} />
+              </Pressable>
+              {open ? (
+                <View style={styles.answers}>
+                  {single && !item.spice ? (
+                    <Button
+                      label={item.isDiscreteUnit ? 'Un seul' : 'Un paquet'}
+                      onPress={() => void eat(item, 'one', (key) => api.consume(item.id, request, key))}
+                      disabled={busy}
+                      style={styles.answer}
+                    />
+                  ) : null}
+                  <Button
+                    label="Il en reste la moitié"
+                    kind="white"
+                    onPress={() => void eat(item, 'half', (key) => api.correct(item.id, item.spice ? { spiceLevel: 'half' } : { fillLevel: 'half' }, key, item.revision))}
+                    disabled={busy}
+                    style={styles.answer}
+                  />
+                  <Button
+                    label="Tout"
+                    kind="white"
+                    onPress={() => void eat(item, 'all', (key) => api.consume(item.id, { mode: 'all' }, key))}
+                    disabled={busy}
+                    style={styles.answer}
+                  />
+                  {item.spice ? null : (
+                    <Button label="Autre quantité" kind="white" onPress={() => setOther(null === other ? '' : null)} disabled={busy} style={styles.answer} />
+                  )}
+                  {null !== other ? (
+                    <View style={styles.other}>
+                      <Field
+                        label={'piece' === item.unit ? `Combien, sur ${amountText(item)} ?` : `Combien, en ${item.unitLabel} ?`}
+                        value={other}
+                        keyboardType="decimal-pad"
+                        autoFocus
+                        onGround
+                        onChangeText={setOther}
+                      />
+                      <Button label="Enregistrer" onPress={() => eatOther(item)} loading={busy} />
+                    </View>
+                  ) : null}
+                  {null !== error ? <Notice>{error}</Notice> : null}
+                </View>
+              ) : null}
+            </View>
+          );
+        }}
+        empty={
+          <Text style={[type.body, styles.ink]}>
+            {'' === wanted
+              ? "Rien n'a été entamé récemment. Cherchez l'aliment par son nom."
+              : `Je n'ai pas de « ${wanted} » dans vos placards.`}
+          </Text>
+        }
+      />
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { padding: spacing.xl, paddingBottom: spacing.xxl * 2, flexGrow: 1 },
-  card: { marginBottom: spacing.md },
   flex: { flex: 1 },
-  headerRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
-  brand: { marginTop: 2 },
-  reasons: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, marginTop: spacing.sm },
-  meta: { marginTop: spacing.sm },
-  row: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
-  rowItem: { flex: 1 },
-  amountRow: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md, alignItems: 'center' },
-  amountInput: {
-    flex: 1,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    minHeight: 48,
-    ...text.body,
-  },
-  amountButton: { flexShrink: 0 },
+  ink: { color: palette.ink },
+  muted: { color: palette.muted },
+  row: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 14 },
+  open: { marginHorizontal: -10, padding: 10, borderRadius: corner.card, backgroundColor: palette.mist },
+  answers: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingTop: space.sm },
+  answer: { flexGrow: 1, flexBasis: '45%' },
+  other: { width: '100%', gap: 10 },
 });

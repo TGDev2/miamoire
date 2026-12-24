@@ -127,7 +127,7 @@ test('aucun écran ne recopie plus la règle « statut différent de 0 »', () =
   const screens = appScreens();
   // Witness: the listing really reaches the screens that carried the rule.
   assert.ok(screens.includes('app/(tabs)/index.tsx'), screens.join(', '));
-  assert.ok(screens.includes('app/item/[id].tsx'), screens.join(', '));
+  assert.ok(screens.includes('app/item/[id]/index.tsx'), screens.join(', '));
 
   const offenders = screens.filter((screen) => {
     const text = source(`../../${screen}`);
@@ -143,7 +143,8 @@ test('le retrait rapide du Stock tient ses clés par lot', () => {
 
 test('chaque écran qui écrit avec une clé décide de la garder par la règle partagée', () => {
   const screens = [
-    'app/item/[id].tsx',
+    'src/stock/useStockItem.ts',
+    'app/set-aside.tsx',
     'app/quick-consume.tsx',
     'app/review.tsx',
     'app/cuts.tsx',
@@ -151,9 +152,10 @@ test('chaque écran qui écrit avec une clé décide de la garder par la règle 
     'app/(tabs)/profile.tsx',
   ];
 
-  const missing = screens.filter((screen) => !source(`../../${screen}`).includes('keepsOperationKey('));
+  // Directly, or through the shared store of keys, which holds the same rule.
+  const missing = screens.filter((screen) => !/keepsOperationKey\(|createOperationKeys\(/.test(source(`../../${screen}`)));
 
-  assert.deepEqual(missing, [], 'écrans sans keepsOperationKey');
+  assert.deepEqual(missing, [], 'écrans sans règle partagée');
 });
 
 test('le client signale une réponse illisible', () => {

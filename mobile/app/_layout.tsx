@@ -103,16 +103,20 @@ export default function RootLayout() {
                 <Stack.Screen name="setup" options={{ headerShown: false }} />
                 <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
                 <Stack.Screen name="add" options={{ title: 'Ajouter au stock' }} />
-                <Stack.Screen name="review" options={{ title: 'Vérifier mon stock' }} />
-                <Stack.Screen name="cuts" options={{ title: 'Préciser les formes' }} />
-                <Stack.Screen name="quick-consume" options={{ title: "J'ai utilisé quelque chose" }} />
+                <Stack.Screen name="review" options={{ headerShown: false }} />
+                <Stack.Screen name="cuts" options={{ headerShown: false }} />
+                <Stack.Screen name="quick-consume" options={{ headerShown: false }} />
                 <Stack.Screen name="meal-plan" options={{ title: 'Mon plan de repas' }} />
                 <Stack.Screen name="meal-plan-entry/[id]" options={{ headerShown: false }} />
                 <Stack.Screen name="shopping-review" options={{ title: 'Retour de courses' }} />
                 <Stack.Screen name="receipt" options={{ title: 'Ticket de caisse' }} />
                 <Stack.Screen name="shopping-advisor" options={{ title: 'Avant les courses' }} />
                 <Stack.Screen name="shopping-check" options={{ title: 'Vérifier un produit', headerShown: false }} />
-                <Stack.Screen name="item/[id]" options={{ title: 'Fiche aliment' }} />
+                <Stack.Screen name="item/[id]/index" options={{ headerShown: false }} />
+                <Stack.Screen name="item/[id]/correct" options={{ headerShown: false }} />
+                <Stack.Screen name="item/[id]/edit" options={{ headerShown: false }} />
+                <Stack.Screen name="item/[id]/history" options={{ headerShown: false }} />
+                <Stack.Screen name="set-aside" options={{ headerShown: false }} />
                 <Stack.Screen name="recipes" options={{ headerShown: false }} />
                 <Stack.Screen name="cook" options={{ headerShown: false }} />
                 <Stack.Screen name="dinner/[index]" options={{ headerShown: false }} />

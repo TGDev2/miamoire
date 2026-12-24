@@ -766,8 +766,8 @@ dessus ? ».
 
 `DELETE /stock-items/{id}` **archive** donc : la ligne quitte l'inventaire, et
 l'historique demeure. `POST /stock-items/{id}/restore` défait le geste, `GET
-/stock-items?archived=1` liste les archives, et l'onglet Placards les atteint par le
-filtre « Archivés ».
+/stock-items?archived=1` liste les archives, et le bas de l'onglet Placards y mène
+par « Voir ce qui est mis de côté » (`mobile/app/set-aside.tsx`).
 
 **L'archivage ne touche pas à la quantité.** Il l'a fait un temps, et c'était une
 contradiction : le geste s'annonçait réversible alors que la restauration ne rendait
@@ -1633,8 +1633,8 @@ voir une dépendance qu'un contrôleur a simplement oublié de déclarer.
 - **Même recette enregistrée deux fois** — l'empreinte du contenu porte un index
   unique par foyer : aucun doublon, même depuis deux téléphones au même instant.
 - **Lot archivé par erreur** — l'archivage ne retire rien : le lot revient avec sa
-  quantité, son exemplaire entamé et son historique. Le filtre « Archivés » de
-  l'onglet Placards le retrouve.
+  quantité, son exemplaire entamé et son historique. « Voir ce qui est mis de côté », en bas de
+  l'onglet Placards, le retrouve.
 - **Serveur injoignable à l'ouverture de l'application** — seul un code refusé
   (401 ou 404 : code régénéré ailleurs, foyer supprimé) ramène à la mise en route.
   Une panne de réseau ou un serveur en erreur affiche « Serveur injoignable » avec
@@ -1661,6 +1661,13 @@ couleurs et tailles (`tokens.ts`), assiettes et aliments dessinés (`Plate.tsx`,
 `foods.ts`), boutons et champs (`controls.tsx`), mise en page (`layout.tsx`), attente et panne
 (`states.tsx`), assiette d'un plat (`dishes.ts`). Un écran redessiné n'importe que de là ; un écran qui ne l'est pas encore garde
 `mobile/src/theme.ts`.
+
+**Placards** (`mobile/src/stock/`) montre d'abord trois assiettes : ce qui est à manger dans les
+quatorze jours. Un aliment **dont la date est passée n'y figure jamais**, il est en tête de la liste,
+sous « Date passée », et sa page propose de le jeter avant tout. La liste va de ce qui presse à ce
+qui attend ; un surgelé ne presse pas. « −1 » retire une pièce quand l'aliment se compte (un œuf,
+pas la boîte), sinon un paquet, l'entamé d'abord. La page d'un aliment tient en trois sous-pages :
+corriger ce qui a été mal noté, modifier la fiche, lire son histoire.
 
 Trois règles de message :
 

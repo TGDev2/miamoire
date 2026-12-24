@@ -1,339 +1,199 @@
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
-import { ApiError, api, generateOperationKey } from '../src/api/client';
-import { keepsOperationKey } from '../src/api/operationKeys';
-import type { ReviewCandidate, StockItem } from '../src/api/types';
+import { api, ApiError, generateOperationKey } from '../src/api/client';
+import { loadFailureText } from '../src/api/loadFailure';
+import { createOperationKeys } from '../src/api/operationKeys';
+import type { ReviewCandidate } from '../src/api/types';
 import { useFeedback } from '../src/components/Feedback';
-import { Badge, Button, Card, EmptyState, ErrorBanner, Loader, Stamp } from '../src/components/ui';
-import { deadlineOf } from '../src/deadline';
+import { Button, Pair, TextLink } from '../src/design/controls';
+import { artFor } from '../src/design/foods';
+import { BigTitle, Lead, Notice, Screen, TopBar } from '../src/design/layout';
+import { HeroPlate, Plate } from '../src/design/Plate';
+import { Breakdown, Waiting } from '../src/design/states';
+import { palette, type } from '../src/design/tokens';
 import * as haptics from '../src/haptics';
 import { useSession } from '../src/session/SessionContext';
-import { colors, deadlineSentence, radius, spacing, text, thermalFor } from '../src/theme';
+import { amountText, nameInSentence, nameOf, placeAt } from '../src/stock/stockText';
 
 /**
- * Une session courte : la file entière est chargée une seule fois, puis on
- * avance localement lot par lot. Une carte résolue ne revient jamais — que ce
- * soit par une action, un passage, ou une catégorie mise en sourdine — d'où un
- * état « file restante » plutôt qu'un simple index dans une liste figée.
+ * « Faire le point »: a few foods the cupboards are no longer sure of, one at a
+ * time. The queue is read once, then shortens here: a food that was answered,
+ * passed or muted never comes back during the visit.
  */
 export default function ReviewScreen() {
   const router = useRouter();
   const { household, refresh } = useSession();
-
   const { commitWithUndo } = useFeedback();
 
-  const [initialCount, setInitialCount] = useState<number | null>(null);
-  /**
-   * Les lots réellement tranchés, comptés un par un.
-   *
-   * Il se déduisait de la longueur restante de la file — jusqu'à ce qu'une mise
-   * en sourdine en retire cinq d'un coup : la barre bondissait et le compteur
-   * sautait de 2/10 à 7/10 sans qu'on ait vérifié quoi que ce soit. Mettre une
-   * catégorie en sourdine raccourcit la file, ce n'est pas la faire avancer.
-   */
-  const [resolved, setResolved] = useState(0);
-  const [queue, setQueue] = useState<ReviewCandidate[]>([]);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [queue, setQueue] = useState<ReviewCandidate[] | null>(null);
+  const [total, setTotal] = useState(0);
+  /** Counted one by one: muting a kind of food shortens the queue without answering anything. */
+  const [answered, setAnswered] = useState(0);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const keys = useRef(createOperationKeys(generateOperationKey)).current;
 
-  const operationKeys = useRef(new Map<string, string>());
-
-  function operationKeyFor(itemId: string, actionId: string): string {
-    const mapKey = `${itemId}:${actionId}`;
-    const existing = operationKeys.current.get(mapKey);
-    if (existing) return existing;
-
-    const key = generateOperationKey();
-    operationKeys.current.set(mapKey, key);
-    return key;
-  }
+  const load = useCallback(async () => {
+    setFailure(null);
+    try {
+      const { items } = await api.reviewQueue();
+      setQueue(items);
+      setTotal(items.length);
+    } catch (exception) {
+      setFailure(loadFailureText(exception));
+    }
+  }, []);
 
   useEffect(() => {
-    let cancelled = false;
+    void load();
+  }, [load]);
 
-    api
-      .reviewQueue()
-      .then((response) => {
-        if (cancelled) return;
-        setQueue(response.items);
-        setInitialCount(response.items.length);
-      })
-      .catch((exception) => {
-        if (cancelled) return;
-        setLoadError(exception instanceof Error ? exception.message : 'Chargement impossible.');
-      });
-
-    return () => {
-      cancelled = true;
-    };
+  const next = useCallback(() => {
+    setAnswered((count) => count + 1);
+    setQueue((current) => (current ?? []).slice(1));
   }, []);
 
-  const advance = useCallback(() => {
-    setResolved((current) => current + 1);
-    setQueue((current) => current.slice(1));
-  }, []);
-
-  /**
-   * Contrairement à `item/[id].tsx`, un 409 ici n'arrête pas la session : ce
-   * lot a changé entre-temps (une autre personne du foyer vient d'agir
-   * dessus), donc on passe au suivant plutôt que de bloquer une session
-   * censée durer moins d'une minute.
-   */
-  async function run(itemId: string, actionId: string, action: (operationKey: string) => Promise<unknown>) {
-    setActionError(null);
-    setBusy(true);
-    const operationKey = operationKeyFor(itemId, actionId);
-
+  /** Someone else acted on it meanwhile (409): it is up to date already, on to the next. */
+  async function answer(gesture: string, action: (operationKey: string) => Promise<unknown>) {
+    haptics.tap();
+    setError(null);
+    setBusy(gesture);
     try {
-      await action(operationKey);
-      operationKeys.current.delete(`${itemId}:${actionId}`);
-      advance();
+      await action(keys.keyFor(gesture));
+      keys.succeeded(gesture);
+      next();
     } catch (exception) {
-      if (!keepsOperationKey(exception)) {
-        operationKeys.current.delete(`${itemId}:${actionId}`);
-      }
-
-      if (exception instanceof ApiError && exception.status === 409) {
-        advance();
-      } else {
-        setActionError(exception instanceof Error ? exception.message : 'Action impossible.');
-      }
+      keys.failed(gesture, exception);
+      if (exception instanceof ApiError && 409 === exception.status) next();
+      else setError(loadFailureText(exception));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
-  /**
-   * Mettre une catégorie en sourdine était irréversible, sans confirmation, et
-   * à un pouce du bouton « Passer ». Le réglage vit dans le foyer, et rien sur
-   * cet écran ne permettait d'y revenir.
-   */
-  function muteCategory(category: string) {
-    if (!household) return;
-
-    setActionError(null);
+  function mute(category: string) {
+    if (!household || null === queue) return;
     haptics.removed();
+    setError(null);
 
-    const previous = queue;
-    const previousCount = initialCount ?? queue.length;
-    const kept = queue.filter((candidate) => candidate.stockItem.variant.category !== category);
-
+    const before = { queue, total };
+    const kept = queue.filter(({ stockItem }) => stockItem.variant.category !== category);
+    const putBack = () => {
+      setQueue(before.queue);
+      setTotal(before.total);
+    };
     setQueue(kept);
-    // La file raccourcit, elle n'avance pas : le total baisse d'autant.
-    setInitialCount(previousCount - (queue.length - kept.length));
+    setTotal(total - (queue.length - kept.length));
 
     commitWithUndo({
-      message: `« ${category} » ne sera plus proposé à la vérification`,
+      message: `Je ne demanderai plus : ${category}`,
       commit: async () => {
-        await api.updateHousehold(household.id, {
-          mutedReviewCategories: [...household.mutedReviewCategories, category],
-        });
+        await api.updateHousehold(household.id, { mutedReviewCategories: [...household.mutedReviewCategories, category] });
         await refresh();
       },
-      onUndo: () => {
-        setQueue(previous);
-        setInitialCount(previousCount);
-      },
+      onUndo: putBack,
       onFailed: (message) => {
-        setQueue(previous);
-        setInitialCount(previousCount);
-        setActionError(message);
+        putBack();
+        setError(message);
       },
     });
   }
 
-  function goToDetail(itemId: string) {
-    advance();
-    router.push(`/item/${itemId}`);
-  }
+  const close = () => (router.canGoBack() ? router.back() : router.replace('/today'));
 
-  if (null === initialCount && !loadError) {
-    return <Loader label="Recherche des lots à vérifier" />;
-  }
-
-  if (loadError) {
-    return (
-      <View style={styles.container}>
-        <ErrorBanner message={loadError} />
-      </View>
-    );
+  if (null === queue) {
+    if (null === failure) return <Waiting ground="green" />;
+    return <Breakdown ground="green" title="Impossible de faire le point" message={failure} onRetry={() => void load()} onBack={close} />;
   }
 
   if (0 === queue.length) {
     return (
-      <View style={styles.container}>
-        <EmptyState
-          icon="check-decagram-outline"
-          title="Stock à jour"
-          description={
-            0 === initialCount
-              ? 'Aucun lot ne mérite une vérification pour le moment.'
-              : 'Vous avez fait le tour des lots à vérifier.'
-          }
-          action={<Button label="Retour au stock" variant="secondary" onPress={() => router.back()} />}
-        />
-      </View>
+      <Screen
+        ground="green"
+        hero={<HeroPlate ground="green" dish="cutlery" />}
+        top={<TopBar picto="close" onPress={close} />}
+        zone={
+          <>
+            <BigTitle ground="green">Tout est à jour</BigTitle>
+            <Lead ground="green">
+              {answered > 0 ? "Merci. Le plat de ce soir sera d'autant plus juste." : "Je n'ai de doute sur aucun aliment."}
+            </Lead>
+          </>
+        }
+      >
+        <Button label="Revenir à table" onPress={() => router.dismissTo('/today')} />
+      </Screen>
     );
   }
 
-  const current = queue[0];
-  const item = current.stockItem;
-  const deadline = deadlineOf(item);
-  const resolvedCount = Math.min(resolved, initialCount ?? resolved);
-  const position = resolvedCount + 1;
+  const [{ stockItem: item, reasons }] = queue;
+  const { category } = item.variant;
 
   return (
-    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-      {/* La file a une longueur connue : la montrer transforme une corvée sans
-          fin en une tâche qui se termine. */}
-      <View
-        style={styles.progress}
-        accessible
-        accessibilityLabel={`Lot ${position} sur ${initialCount}`}
-      >
-        <View style={styles.progressTrack}>
-          <View style={[styles.progressFill, { flex: resolvedCount }]} />
-          <View style={{ flex: (initialCount ?? 1) - resolvedCount }} />
-        </View>
-        <Text style={text.label}>
-          {position} / {initialCount}
-        </Text>
-      </View>
-
-      <ErrorBanner message={actionError} />
-
-      <Card level={thermalFor(deadline.days, deadline.basis)}>
-        <View style={styles.headerRow}>
-          <View style={styles.flex}>
-            <Text style={text.title}>{item.variant.culinaryLabel}</Text>
-            {item.variant.brand ? (
-              <Text style={[text.small, styles.brand]}>{item.variant.brand}</Text>
-            ) : null}
-          </View>
-          <Stamp days={deadline.days} date={deadline.date} estimated={deadline.estimated} basis={deadline.basis} />
-        </View>
-
-        <View style={styles.reasons}>
-          {current.reasons.map((reason) => (
-            <Badge key={reason.code} label={reason.label} level="soon" />
-          ))}
-        </View>
-
-        <Text style={[text.heading, styles.question]}>{questionFor(item)}</Text>
-        {/* Une phrase, donc la voix humaine — le cachet, juste au-dessus, dit
-            déjà la même échéance dans la voix machine. */}
-        <Text style={[text.small, styles.meta]}>
-          {item.storageLocationLabel} · {deadlineSentence(deadline.days, deadline.estimated, deadline.basis).toLowerCase()}
-        </Text>
-      </Card>
-
+    <Screen
+      ground="green"
+      top={
+        <TopBar picto="close" onPress={close}>
+          <Text style={[type.label, styles.ink]}>{`${Math.min(answered + 1, total)} sur ${total}`}</Text>
+        </TopBar>
+      }
+      zone={
+        <>
+          <Plate ground="green" size={210} dish="empty" food={artFor(nameOf(item), Boolean(item.spice))} style={styles.plate} />
+          <BigTitle ground="green" small>
+            {`Encore ${amountText(item)} de ${nameInSentence(item)} ?`}
+          </BigTitle>
+          <Lead ground="green">{`${[placeAt(item.storageLocation), ...reasons.map(({ label }) => label)].join('. ')}.`}</Lead>
+        </>
+      }
+    >
+      {null !== error ? <Notice>{error}</Notice> : null}
       <Button
         label="Oui, toujours là"
-        onPress={() => run(item.id, 'confirm', (operationKey) => api.confirmStockItem(item.id, operationKey))}
-        disabled={busy}
-        style={styles.spaced}
+        onPress={() => void answer(`${item.id}-yes`, (key) => api.confirmStockItem(item.id, key))}
+        loading={`${item.id}-yes` === busy}
+        disabled={null !== busy}
       />
-
-      <View style={styles.row}>
+      <Pair>
         <Button
-          label="Environ la moitié"
-          variant="secondary"
-          onPress={() =>
-            run(item.id, 'half', (operationKey) =>
-              api.correct(item.id, { fillLevel: 'half' }, operationKey, item.revision),
-            )
-          }
-          disabled={busy}
-          style={styles.rowItem}
+          label="La moitié"
+          kind="quiet"
+          onPress={() => void answer(`${item.id}-half`, (key) => api.correct(item.id, { fillLevel: 'half' }, key, item.revision))}
+          disabled={null !== busy}
         />
         <Button
-          label="Presque vide"
-          variant="secondary"
-          onPress={() =>
-            run(item.id, 'almost_empty', (operationKey) =>
-              api.correct(item.id, { fillLevel: 'almost_empty' }, operationKey, item.revision),
-            )
-          }
-          disabled={busy}
-          style={styles.rowItem}
+          label="Presque rien"
+          kind="quiet"
+          onPress={() => void answer(`${item.id}-low`, (key) => api.correct(item.id, { fillLevel: 'almost_empty' }, key, item.revision))}
+          disabled={null !== busy}
         />
-      </View>
-
+      </Pair>
       <Button
-        label="Terminé, il n'en reste rien"
-        variant="secondary"
-        onPress={() => run(item.id, 'finished', (operationKey) => api.consume(item.id, { mode: 'all' }, operationKey))}
-        disabled={busy}
-        style={styles.spaced}
+        label="Il n'y en a plus"
+        kind="quiet"
+        onPress={() => void answer(`${item.id}-none`, (key) => api.consume(item.id, { mode: 'all' }, key))}
+        disabled={null !== busy}
       />
-
-      {/* « Passer » était l'élément le moins visible de l'écran, alors que c'est
-          l'issue la plus légitime pour quelqu'un d'incertain — précisément
-          l'état de qui ouvre une file de vérification. */}
-      <View style={styles.minorRow}>
-        <Button
-          label="Passer"
-          variant="secondary"
-          icon="chevron-right"
-          onPress={advance}
-          disabled={busy}
-          hint="Reviendra à la prochaine session"
-          style={styles.minorItem}
-        />
-        <Button
+      <View style={styles.links}>
+        <TextLink
           label="Corriger précisément"
-          variant="ghost"
-          onPress={() => goToDetail(item.id)}
-          disabled={busy}
-          style={styles.minorItem}
+          onPress={() => {
+            next();
+            router.push(`/item/${item.id}/correct`);
+          }}
         />
+        <TextLink label="Passer" onPress={next} />
       </View>
-
-      {item.variant.category ? (
-        <Button
-          label={`Ne plus vérifier « ${item.variant.category} »`}
-          variant="ghost"
-          onPress={() => muteCategory(item.variant.category as string)}
-          disabled={busy}
-        />
-      ) : null}
-    </ScrollView>
+      {category ? <TextLink label={`Ne plus me demander : ${category.toLowerCase()}`} onPress={() => mute(category)} /> : null}
+    </Screen>
   );
 }
 
-/** Un seul gabarit pour tous les motifs : les badges donnent le contexte, pas la question. */
-function questionFor(item: StockItem): string {
-  const quantity = `${item.displayQuantity} ${item.displayUnit}`;
-
-  return item.quantityIsEstimated
-    ? `Il reste toujours environ ${quantity} de ${item.variant.culinaryLabel} ?`
-    : `Il reste toujours ${quantity} de ${item.variant.culinaryLabel} ?`;
-}
-
 const styles = StyleSheet.create({
-  container: { padding: spacing.xl, paddingBottom: spacing.xxl * 2, flexGrow: 1 },
-  flex: { flex: 1 },
-  progress: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginBottom: spacing.lg },
-  progressTrack: {
-    flex: 1,
-    flexDirection: 'row',
-    height: 3,
-    borderRadius: radius.pill,
-    backgroundColor: colors.border,
-    overflow: 'hidden',
-  },
-  progressFill: { backgroundColor: colors.ink },
-  headerRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
-  brand: { marginTop: 2 },
-  reasons: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, marginTop: spacing.md },
-  question: { marginTop: spacing.lg },
-  meta: { marginTop: spacing.sm },
-  spaced: { marginTop: spacing.md },
-  row: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
-  rowItem: { flex: 1 },
-  minorRow: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
-  minorItem: { flex: 1 },
+  ink: { color: palette.ink },
+  plate: { alignSelf: 'center' },
+  links: { flexDirection: 'row', justifyContent: 'space-between' },
 });

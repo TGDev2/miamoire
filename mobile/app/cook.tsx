@@ -1,4 +1,4 @@
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -63,6 +63,9 @@ export default function CookScreen() {
 
   /** Ne relire le disque qu'une fois : ensuite, l'écran fait foi. */
   const restored = useRef(false);
+  /** « En cuisiner ce soir », from the page of a food: chosen once, then one may change it. */
+  const { finish } = useLocalSearchParams<{ finish?: string }>();
+  const asked = useRef<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -86,11 +89,16 @@ export default function CookScreen() {
       // Un aliment épuisé entre deux visites ne doit pas rester sélectionné :
       // le serveur refuserait la génération avec une clé qu'il ne connaît plus.
       const known = new Set(inv.ingredients.map(({ key }) => key));
+      if (undefined !== finish && known.has(finish) && asked.current !== finish) {
+        asked.current = finish;
+        setPriorities([{ key: finish }]);
+        return;
+      }
       setPriorities((current) => current.filter(({ key }) => known.has(key)));
     } catch (exception) {
       setFailure(loadFailureText(exception));
     }
-  }, [members]);
+  }, [members, finish]);
 
   useFocusEffect(
     useCallback(() => {
@@ -188,6 +196,32 @@ export default function CookScreen() {
   const without = (values: string[], value: string) =>
     values.includes(value) ? values.filter((entry) => entry !== value) : [...values, value];
 
+  /** Opened from a food: what one came for is said first. */
+  const fromFood = undefined !== finish;
+  const wishToFinish = (
+    <>
+      <SectionTitle>Je veux finir</SectionTitle>
+      <FoodRow
+        food={toFinish.length > 0 ? artFor(toFinish[0]) : undefined}
+        title={toFinish.length > 0 ? toFinish.join(', ') : 'Rien de précis'}
+        detail={
+          0 === toFinish.length
+            ? 'Ce qui presse passe déjà devant'
+            : 1 === toFinish.length
+              ? "Chaque idée l'utilisera"
+              : `Chaque idée utilisera le premier, et si possible ${2 === toFinish.length ? "l'autre" : 'les autres'}`
+        }
+        onPress={() => setFinishing(true)}
+      />
+      <Toggle
+        label="Il peut manquer un ou deux ingrédients"
+        detail="Sinon, seulement ce que vous avez."
+        value={allowExtra}
+        onChange={(value) => update({ allowExtra: value })}
+      />
+    </>
+  );
+
   return (
     <View style={styles.page}>
       <Screen
@@ -226,6 +260,7 @@ export default function CookScreen() {
           </>
         ) : null}
 
+        {fromFood ? wishToFinish : null}
         <SectionTitle>Le repas</SectionTitle>
         <Choices
           options={reference.mealTypes}
@@ -261,26 +296,7 @@ export default function CookScreen() {
           onPress={(value) => update({ equipment: without(equipment, value) })}
         />
 
-        <SectionTitle>Je veux finir</SectionTitle>
-        <FoodRow
-          food={toFinish.length > 0 ? artFor(toFinish[0]) : undefined}
-          title={toFinish.length > 0 ? toFinish.join(', ') : 'Rien de précis'}
-          detail={
-            0 === toFinish.length
-              ? 'Ce qui presse passe déjà devant'
-              : 1 === toFinish.length
-                ? "Chaque idée l'utilisera"
-                : `Chaque idée utilisera le premier, et si possible ${2 === toFinish.length ? "l'autre" : 'les autres'}`
-          }
-          onPress={() => setFinishing(true)}
-        />
-        <Toggle
-          label="Il peut manquer un ou deux ingrédients"
-          detail="Sinon, seulement ce que vous avez."
-          value={allowExtra}
-          onChange={(value) => update({ allowExtra: value })}
-        />
-
+        {fromFood ? null : wishToFinish}
         <SectionTitle>Ce que vous ne mangez pas</SectionTitle>
         <FoodRow
           title={refused.length > 0 ? refused.map(({ label }) => label).join(', ') : 'Rien de noté'}

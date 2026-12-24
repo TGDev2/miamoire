@@ -1,143 +1,151 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { StyleSheet, Text } from 'react-native';
 
 import { api, generateOperationKey } from '../src/api/client';
-import { keepsOperationKey } from '../src/api/operationKeys';
+import { loadFailureText } from '../src/api/loadFailure';
+import { createOperationKeys } from '../src/api/operationKeys';
 import type { CutQueueItem, ProductCutValue, Reference } from '../src/api/types';
-import { CutPicker, confirmCutMerge } from '../src/components/CutPicker';
-import { Card, EmptyState, ErrorBanner, Loader } from '../src/components/ui';
+import { Button, Choices } from '../src/design/controls';
+import { artFor } from '../src/design/foods';
+import { BigTitle, Dialog, Lead, Notice, Screen, TopBar } from '../src/design/layout';
+import { HeroPlate, Plate } from '../src/design/Plate';
+import { Breakdown, Waiting } from '../src/design/states';
+import { palette, type } from '../src/design/tokens';
 import * as haptics from '../src/haptics';
-import { spacing, text } from '../src/theme';
+import { isSameFood } from '../src/stock/useStockItem';
 
 /**
- * The catch-up list for stock put away before the cut could be given.
- *
- * One card per food, one tap per card: the cut belongs to the food, so it
- * answers for all its lots and is remembered for the next purchases. A food
- * leaves the list as soon as its cut is saved.
+ * The shape of the foods put away before one could give it, one at a time. It
+ * belongs to the food: one answer holds for all of it, and for the next purchases.
  */
 export default function CutsScreen() {
+  const router = useRouter();
   const [reference, setReference] = useState<Reference | null>(null);
   const [queue, setQueue] = useState<CutQueueItem[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [saving, setSaving] = useState<string | null>(null);
+  const [total, setTotal] = useState(0);
+  const [answered, setAnswered] = useState(0);
+  const [picked, setPicked] = useState<ProductCutValue | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [same, setSame] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const keys = useRef(createOperationKeys(generateOperationKey)).current;
 
-  // One key per attempt, kept while the network is down so a retry is not a second write.
-  const operationKeys = useRef(new Map<string, string>());
-
-  useEffect(() => {
-    let cancelled = false;
-
-    Promise.all([api.reference(), api.cutQueue()])
-      .then(([ref, response]) => {
-        if (cancelled) return;
-        setReference(ref);
-        setQueue(response.items);
-      })
-      .catch((exception) => {
-        if (!cancelled) setLoadError(exception instanceof Error ? exception.message : 'Chargement impossible.');
-      });
-
-    return () => {
-      cancelled = true;
-    };
+  const load = useCallback(async () => {
+    setFailure(null);
+    try {
+      const [ref, { items }] = await Promise.all([api.reference(), api.cutQueue()]);
+      setReference(ref);
+      setQueue(items);
+      setTotal(items.length);
+      setPicked(items[0]?.suggestedCut ?? null);
+    } catch (exception) {
+      setFailure(loadFailureText(exception));
+    }
   }, []);
 
-  async function save(entry: CutQueueItem, cut: ProductCutValue | null, merge = false) {
-    if (null === cut || null !== saving) return;
+  useEffect(() => {
+    void load();
+  }, [load]);
 
-    const mapKey = `${entry.stockItemId}:${cut}:${merge ? 'merge' : 'set'}`;
-    const operationKey = operationKeys.current.get(mapKey) ?? generateOperationKey();
-    operationKeys.current.set(mapKey, operationKey);
+  function next() {
+    const rest = (queue ?? []).slice(1);
+    setAnswered((count) => count + 1);
+    setQueue(rest);
+    setPicked(rest[0]?.suggestedCut ?? null);
+    setError(null);
+    setSame(null);
+  }
 
-    setSaving(entry.variant.id);
-    setErrors((current) => ({ ...current, [entry.variant.id]: '' }));
-
+  async function save(entry: CutQueueItem, cut: ProductCutValue, merge = false) {
+    const gesture = `${entry.stockItemId}:${cut}:${merge ? 'merge' : 'set'}`;
+    setError(null);
+    setSame(null);
+    setBusy(true);
     try {
-      await api.updateStockItem(entry.stockItemId, merge ? { cut, mergeIfExists: true } : { cut }, operationKey);
-      operationKeys.current.delete(mapKey);
+      await api.updateStockItem(entry.stockItemId, merge ? { cut, mergeIfExists: true } : { cut }, keys.keyFor(gesture));
+      keys.succeeded(gesture);
       haptics.success();
-      setQueue((current) => (current ?? []).filter((candidate) => candidate.variant.id !== entry.variant.id));
+      next();
     } catch (exception) {
-      if (!keepsOperationKey(exception)) operationKeys.current.delete(mapKey);
-      if (confirmCutMerge(exception, () => void save(entry, cut, true))) return;
-      setErrors((current) => ({
-        ...current,
-        [entry.variant.id]: exception instanceof Error ? exception.message : 'Enregistrement impossible.',
-      }));
+      keys.failed(gesture, exception);
+      if (isSameFood(exception)) setSame(exception.message);
+      else setError(loadFailureText(exception));
     } finally {
-      setSaving(null);
+      setBusy(false);
     }
   }
 
-  if (null !== loadError) {
-    return (
-      <View style={styles.container}>
-        <ErrorBanner message={loadError} />
-      </View>
-    );
-  }
+  const close = () => (router.canGoBack() ? router.back() : router.replace('/today'));
 
-  if (null === queue || null === reference) return <Loader />;
+  if (null === queue || null === reference) {
+    if (null === failure) return <Waiting ground="yellow" />;
+    return <Breakdown ground="yellow" title="Impossible de lire vos aliments" message={failure} onRetry={() => void load()} onBack={close} />;
+  }
 
   if (0 === queue.length) {
     return (
-      <View style={styles.container}>
-        <EmptyState
-          icon="check-decagram-outline"
-          title="Toutes les formes sont connues"
-          description="Les recettes n'ont plus de forme à supposer pour ce qui est dans votre stock."
-        />
-      </View>
+      <Screen
+        ground="yellow"
+        hero={<HeroPlate ground="yellow" dish="cutlery" />}
+        top={<TopBar picto="close" onPress={close} />}
+        zone={
+          <>
+            <BigTitle ground="yellow">{answered > 0 ? "C'est noté pour toujours" : 'Je connais toutes les formes'}</BigTitle>
+            <Lead ground="yellow">{answered > 0 ? "Je m'en souviendrai à vos prochains achats." : "Il n'y a rien à préciser."}</Lead>
+          </>
+        }
+      >
+        <Button label="Revenir à table" onPress={() => router.dismissTo('/today')} />
+      </Screen>
     );
   }
 
+  const [entry] = queue;
+  const { variant } = entry;
+  const options = reference.productCuts.filter(({ value }) => variant.plausibleCuts.includes(value));
+  const usual = reference.productCuts.find(({ value }) => value === entry.suggestedCut)?.label.toLowerCase();
+
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <Text style={[text.body, styles.intro]}>
-        La forme décide de la cuisson : une escalope se saisit trois minutes, un blanc entier cuit vingt. Elle
-        vaut pour tous les lots de l'aliment, et pour vos prochains achats.
-      </Text>
+    <Screen
+      ground="yellow"
+      top={
+        <TopBar picto="close" onPress={close}>
+          <Text style={[type.label, styles.ink]}>{`${answered + 1} sur ${total}`}</Text>
+        </TopBar>
+      }
+      zone={
+        <>
+          <Plate ground="yellow" size={210} dish="empty" food={artFor(variant.culinaryLabel)} style={styles.plate} />
+          <BigTitle ground="yellow" small>
+            {`${variant.culinaryLabel} : sous quelle forme ?`}
+          </BigTitle>
+          <Lead ground="yellow">La cuisson en dépend : un morceau fin cuit en trois minutes, une pièce entière en vingt.</Lead>
+        </>
+      }
+    >
+      {null !== error ? <Notice>{error}</Notice> : null}
+      <Choices options={options} selected={null === picked ? [] : [picked]} onPress={setPicked} />
+      {undefined !== usual ? (
+        <Text style={[type.small, styles.muted]}>
+          {'household' === entry.suggestedCutSource ? `D'habitude, chez vous : ${usual}.` : `Sans doute : ${usual}.`}
+        </Text>
+      ) : null}
+      <Button label="C'est ça" onPress={() => null !== picked && void save(entry, picked)} disabled={null === picked} loading={busy} />
+      <Button label="Je ne sais pas" kind="quiet" onPress={next} disabled={busy} />
 
-      {queue.map((entry) => {
-        const options = reference.productCuts.filter((option) => entry.variant.plausibleCuts.includes(option.value));
-        const hint = suggestionHint(entry, reference);
-
-        return (
-          <Card key={entry.variant.id} style={styles.card}>
-            <Text style={text.heading}>{entry.variant.culinaryLabel}</Text>
-            <Text style={[text.small, styles.meta]}>
-              {entry.lotCount > 1 ? `${entry.lotCount} lots` : '1 lot'}
-              {entry.variant.brand ? ` · ${entry.variant.brand}` : ''}
-              {null !== hint ? ` · ${hint}` : ''}
-            </Text>
-            <ErrorBanner message={errors[entry.variant.id] || null} />
-            {saving === entry.variant.id ? (
-              <Text style={text.small}>Enregistrement…</Text>
-            ) : (
-              <CutPicker options={options} value={null} onChange={(cut) => void save(entry, cut)} help={false} />
-            )}
-          </Card>
-        );
-      })}
-    </ScrollView>
+      <Dialog visible={null !== same} title="Vous l'avez déjà" onDismiss={() => setSame(null)}>
+        <Text style={[type.body, styles.ink]}>{same}</Text>
+        <Button label="Réunir les deux" onPress={() => null !== picked && void save(entry, picked, true)} />
+        <Button label="Garder séparés" kind="quiet" onPress={() => setSame(null)} />
+      </Dialog>
+    </Screen>
   );
 }
 
-/** Why a cut is suggested, in the household's words — or nothing when there is no suggestion. */
-function suggestionHint(entry: CutQueueItem, reference: Reference): string | null {
-  const label = reference.productCuts.find((option) => option.value === entry.suggestedCut)?.label;
-  if (undefined === label) return null;
-
-  return 'household' === entry.suggestedCutSource
-    ? `d'habitude : ${label.toLowerCase()}`
-    : `sans doute : ${label.toLowerCase()}`;
-}
-
 const styles = StyleSheet.create({
-  container: { padding: spacing.xl, paddingBottom: spacing.xxl * 2, flexGrow: 1 },
-  intro: { marginBottom: spacing.lg },
-  card: { marginBottom: spacing.md },
-  meta: { marginTop: spacing.xs, marginBottom: spacing.md },
+  ink: { color: palette.ink },
+  muted: { color: palette.muted },
+  plate: { alignSelf: 'center' },
 });
