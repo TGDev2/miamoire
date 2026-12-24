@@ -21,6 +21,8 @@ export const palette = {
   mistPressed: '#DCE7E2',
   /** On hold: a timer that waits, a step still far. */
   rest: '#8FA59B',
+  /** A button over the camera, on the only dark ground. */
+  nightFill: '#335953',
   /** What calls for attention: a loss, a refusal, a question left open. */
   alert: '#A32F18',
   alertPressed: '#8A2814',

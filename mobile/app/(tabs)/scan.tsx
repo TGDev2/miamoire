@@ -148,7 +148,7 @@ export default function ScanScreen() {
         purpose="La caméra sert à lire les codes-barres. Aucune image n'est gardée."
         onAsk={() => void requestPermission()}
         onClose={close}
-        onWrite={() => router.push('/add')}
+        instead={{ label: 'Écrire à la main', onPress: () => router.push('/add') }}
       />
     );
   }
@@ -167,7 +167,7 @@ export default function ScanScreen() {
             picto="torch"
             label={torch ? 'Éteindre la lampe' : 'Allumer la lampe'}
             size={touch}
-            fill={torch ? palette.white : NIGHT_FILL}
+            fill={torch ? palette.white : palette.nightFill}
             color={torch ? palette.ink : palette.white}
             onPress={() => {
               haptics.select();
@@ -230,8 +230,6 @@ export default function ScanScreen() {
     </View>
   );
 }
-
-const NIGHT_FILL = '#335953';
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },

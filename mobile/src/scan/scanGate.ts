@@ -38,6 +38,12 @@ export type ScanGate = {
    * `reappearGapMs`, précisément le geste que l'annulation évite.
    */
   forget: (code: string) => void;
+  /**
+   * Tient ce code pour déjà présenté. Quand la caméra se rallume après une
+   * réponse, le produit est souvent encore dans le cadre : sans cela, il
+   * répondrait de nouveau aussitôt.
+   */
+  hold: (code: string, now: number) => void;
 };
 
 export function createScanGate({
@@ -61,6 +67,10 @@ export function createScanGate({
 
     forget(code) {
       presentations.delete(code);
+    },
+
+    hold(code, now) {
+      presentations.set(code, { lastReadAt: now, reads: confirmReads });
     },
   };
 }

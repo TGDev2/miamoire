@@ -1,4 +1,4 @@
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -75,6 +75,12 @@ export default function CupboardsScreen() {
     read.current = settled;
     void load();
   }, [settled, load]);
+
+  /** « Chercher dans mes placards », from another screen: each request opens the search once. */
+  const { search } = useLocalSearchParams<{ search?: string }>();
+  useEffect(() => {
+    if (undefined !== search) setSearching(true);
+  }, [search]);
 
   const leaveSearch = useCallback(() => {
     setSearching(false);

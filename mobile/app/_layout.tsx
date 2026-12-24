@@ -110,8 +110,9 @@ export default function RootLayout() {
                 <Stack.Screen name="meal-plan-entry/[id]" options={{ headerShown: false }} />
                 <Stack.Screen name="shopping-review" options={{ headerShown: false }} />
                 <Stack.Screen name="receipt" options={{ headerShown: false }} />
-                <Stack.Screen name="shopping-advisor" options={{ title: 'Avant les courses' }} />
-                <Stack.Screen name="shopping-check" options={{ title: 'Vérifier un produit', headerShown: false }} />
+                <Stack.Screen name="shopping-advisor" options={{ headerShown: false }} />
+                <Stack.Screen name="shopping-muted" options={{ headerShown: false }} />
+                <Stack.Screen name="shopping-check" options={{ headerShown: false }} />
                 <Stack.Screen name="item/[id]/index" options={{ headerShown: false }} />
                 <Stack.Screen name="item/[id]/correct" options={{ headerShown: false }} />
                 <Stack.Screen name="item/[id]/edit" options={{ headerShown: false }} />

@@ -16,13 +16,14 @@ export function CameraRefused({
   purpose,
   onAsk,
   onClose,
-  onWrite,
+  instead,
 }: {
   permission: PermissionResponse;
   purpose: string;
   onAsk: () => void;
   onClose: () => void;
-  onWrite: () => void;
+  /** What can be done without the camera. */
+  instead: { label: string; onPress: () => void };
 }) {
   const settingsOnly = !permission.canAskAgain;
 
@@ -47,7 +48,7 @@ export function CameraRefused({
         ) : (
           <Button label="Autoriser la caméra" onPress={onAsk} />
         )}
-        <Button label="Écrire à la main" kind="quiet" onPress={onWrite} />
+        <Button label={instead.label} kind="quiet" onPress={instead.onPress} />
       </Screen>
     </>
   );

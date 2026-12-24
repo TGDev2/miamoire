@@ -1678,6 +1678,12 @@ réponse reste dans le panier. L'ajout à la main (`mobile/app/add.tsx`), lui, �
 L'image de la caméra n'est pas découpée en rond : le bord de l'assiette est dessiné par-dessus, car
 Android peint la caméra sur une surface qui ignore les coins arrondis.
 
+**Courses** (`mobile/app/(tabs)/shopping-list.tsx`) se lit en magasin, d'une main et avec un mauvais
+réseau : cocher répond tout de suite et se défait si le serveur refuse, et rien ne change de place
+sous le doigt ; les produits pris ne descendent qu'à la prochaine ouverture. « Avant de partir »
+confronte la liste aux placards et dit à quel point il en est sûr ; « On en a déjà ? » lit un
+code-barres en rayon et répond, sans rien ajouter. Aucun de ces écrans n'appelle un modèle.
+
 Trois règles de message :
 
 - **Une panne se dit une fois**, sur une assiette cassée, avec ce qui reste vrai (« Rien n'est

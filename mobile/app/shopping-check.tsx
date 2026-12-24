@@ -1,215 +1,227 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useFocusEffect, useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, useWindowDimensions } from 'react-native';
 
 import { ApiError, api } from '../src/api/client';
+import { loadFailureText } from '../src/api/loadFailure';
 import type { CurrentStockSummary, Product } from '../src/api/types';
-import { Button, Card } from '../src/components/ui';
+import { useFeedback } from '../src/components/Feedback';
+import { Button, RoundButton } from '../src/design/controls';
+import { artFor } from '../src/design/foods';
+import { BigTitle, Lead, Notice, Screen, SectionTitle, TopBar } from '../src/design/layout';
+import { HeroPlate } from '../src/design/Plate';
+import { Waiting } from '../src/design/states';
+import { gutter, palette, touch, type } from '../src/design/tokens';
+import * as haptics from '../src/haptics';
+import { foodName } from '../src/recipes/foodName';
+import { CameraRefused } from '../src/scan/CameraRefused';
 import { RETAIL_BARCODE_TYPES, readRetailBarcode } from '../src/scan/retailBarcode';
+import { ScanPlate } from '../src/scan/ScanPlate';
 import { createScanGate } from '../src/scan/scanGate';
-import { colors, spacing, text, thermal } from '../src/theme';
+import { byWhen } from '../src/shopping/listText';
+import { amountText } from '../src/stock/stockText';
 
-type Result =
-  | { found: true; product: Product; currentStock: CurrentStockSummary | null }
-  | { found: false; barcode: string };
+type Answer = { known: false } | { known: true; product: Product; stock: CurrentStockSummary | null };
 
 /**
- * Le mode « produits douteux » de l'Évolution 3 (`tasks/evolutions.md`) : un
- * scan isolé et purement informatif, distinct de l'onglet Scanner — celui-ci
- * n'ajoute jamais rien au stock ni à un panier, il dit seulement ce qu'il y a
- * déjà chez soi avant de décider d'acheter.
+ * « On en a déjà ? », in front of the shelf. One product, one answer: nothing is
+ * added to the cupboards or to the basket.
  */
 export default function ShoppingCheckScreen() {
   const router = useRouter();
+  const { width, height } = useWindowDimensions();
+  const { notify } = useFeedback();
   const [permission, requestPermission] = useCameraPermissions();
   const [active, setActive] = useState(true);
-  const [result, setResult] = useState<Result | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [torch, setTorch] = useState(false);
+  const [answer, setAnswer] = useState<Answer | null>(null);
+  const [looking, setLooking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
 
-  const lookedUp = useRef(false);
-  const scanGate = useRef(createScanGate());
+  /** One product at a time: the camera goes on reading while the server answers. */
+  const busy = useRef(false);
+  const scanGate = useRef(createScanGate()).current;
+  const answered = useRef<string | null>(null);
 
   useFocusEffect(
     useCallback(() => {
       setActive(true);
-      return () => setActive(false);
+      return () => {
+        setActive(false);
+        setTorch(false);
+      };
     }, []),
   );
 
   async function onScanned(scan: { type: string; data: string }) {
-    // Écartée avant d'arrêter la caméra : une lecture fantôme ne doit pas
-    // interrompre le cadrage du vrai code.
     const data = readRetailBarcode(scan);
-    if (null === data || lookedUp.current || !scanGate.current.counts(data, Date.now())) return;
-    lookedUp.current = true;
-    setActive(false);
-    setLoading(true);
-    setError(null);
+    if (null === data || busy.current || !scanGate.counts(data, Date.now())) return;
 
+    busy.current = true;
+    answered.current = data;
+    haptics.tap();
+    setLooking(true);
+    setError(null);
     try {
-      const response = await api.lookupBarcode(data);
-      setResult(
-        response.found
-          ? { found: true, product: response.product, currentStock: response.currentStock }
-          : { found: false, barcode: data },
-      );
+      const { product, currentStock } = await api.lookupBarcode(data);
+      setAnswer({ known: true, product, stock: currentStock });
     } catch (exception) {
-      // `request()` lève sur tout statut non 2xx : le produit inconnu arrive donc ici.
       if (exception instanceof ApiError && 404 === exception.status) {
-        setResult({ found: false, barcode: data });
-        return;
+        setAnswer({ known: false });
+      } else {
+        haptics.failure();
+        setError(loadFailureText(exception));
       }
-      setError(exception instanceof Error ? exception.message : 'Vérification impossible.');
-      lookedUp.current = false;
-      setActive(true);
     } finally {
-      setLoading(false);
+      busy.current = false;
+      setLooking(false);
     }
   }
 
-  function scanNext() {
-    setResult(null);
+  function another() {
+    // It is often still in front of the camera: it answers again only once it has left.
+    if (null !== answered.current) scanGate.hold(answered.current, Date.now());
+    setTorch(false);
     setError(null);
-    lookedUp.current = false;
-    setActive(true);
+    setAnswer(null);
   }
 
-  if (!permission) {
-    return <View style={styles.centered} />;
+  async function addToList(product: Product) {
+    setAdding(true);
+    setError(null);
+    try {
+      await api.addShoppingListItems([{ label: product.displayName, unit: product.packageUnit ?? 'piece' }]);
+      haptics.success();
+      notify(`Sur la liste : ${foodName(product.name)}`);
+      another();
+    } catch (exception) {
+      setError(loadFailureText(exception));
+    } finally {
+      setAdding(false);
+    }
   }
 
+  const close = () => (router.canGoBack() ? router.back() : router.replace('/shopping-list'));
+
+  if (!permission) return <Waiting ground="night" />;
   if (!permission.granted) {
     return (
-      <View style={styles.centered}>
-        <Text style={styles.title}>Accès à la caméra</Text>
-        <Text style={styles.description}>
-          La caméra sert uniquement à lire le code-barres du produit à vérifier.
-        </Text>
-        <Button label="Autoriser la caméra" onPress={requestPermission} style={styles.action} />
-      </View>
+      <CameraRefused
+        permission={permission}
+        purpose="La caméra sert à lire le code-barres du produit. Aucune image n'est gardée."
+        onAsk={() => void requestPermission()}
+        onClose={close}
+        instead={{ label: 'Chercher dans mes placards', onPress: () => router.dismissTo(`/(tabs)?search=${Date.now()}`) }}
+      />
     );
   }
 
-  return (
-    <View style={styles.flex}>
-      {active ? (
-        <CameraView
-          style={StyleSheet.absoluteFill}
-          facing="back"
-          barcodeScannerSettings={{ barcodeTypes: [...RETAIL_BARCODE_TYPES] }}
-          onBarcodeScanned={(event) => void onScanned(event)}
-        />
-      ) : (
-        <View style={[StyleSheet.absoluteFill, styles.paused]} />
-      )}
-
-      <View style={styles.overlay} pointerEvents="box-none">
-        {active ? (
-          <>
-            <View style={styles.reticle}>
-              <View style={[styles.corner, styles.cornerTopLeft]} />
-              <View style={[styles.corner, styles.cornerTopRight]} />
-              <View style={[styles.corner, styles.cornerBottomLeft]} />
-              <View style={[styles.corner, styles.cornerBottomRight]} />
-            </View>
-            <Text style={styles.hint}>Cadrez le code-barres du produit</Text>
-          </>
-        ) : null}
-
-        {loading ? (
-          <Card style={styles.card}>
-            <Text style={styles.loadingText}>Vérification en cours</Text>
-          </Card>
-        ) : null}
-
-        {error ? (
-          <Card style={styles.card}>
-            <Text style={styles.errorText}>{error}</Text>
-            <Button label="Réessayer" onPress={scanNext} style={styles.spaced} />
-          </Card>
-        ) : null}
-
-        {result ? <ResultCard result={result} onScanNext={scanNext} /> : null}
-      </View>
-
-      <View style={styles.footer}>
-        <Button label="Fermer" variant="secondary" onPress={() => router.back()} />
-      </View>
-    </View>
-  );
-}
-
-function ResultCard({ result, onScanNext }: { result: Result; onScanNext: () => void }) {
-  if (!result.found) {
+  if (null !== answer && !answer.known) {
     return (
-      <Card style={styles.card}>
-        <Text style={styles.productName}>Produit inconnu</Text>
-        <Text style={styles.stockText}>
-          Ce code-barres ({result.barcode}) n'est pas dans le catalogue — impossible de savoir ce que vous en
-          avez déjà.
-        </Text>
-        <Button label="Scanner un autre produit" onPress={onScanNext} style={styles.spaced} />
-      </Card>
+      <Screen
+        ground="lilac"
+        hero={<HeroPlate ground="lilac" dish="empty" food="box" />}
+        top={<TopBar picto="close" onPress={close} />}
+        zone={
+          <>
+            <BigTitle ground="lilac">{'Je ne le\nconnais pas'}</BigTitle>
+            <Lead ground="lilac">{"Ce code-barres n'est pas dans le catalogue. Impossible de dire si vous en avez."}</Lead>
+          </>
+        }
+      >
+        <Button label="Vérifier un autre produit" onPress={another} />
+        <Button label="Chercher dans mes placards" kind="quiet" onPress={() => router.dismissTo(`/(tabs)?search=${Date.now()}`)} />
+      </Screen>
     );
   }
 
-  const { product, currentStock } = result;
+  if (null !== answer) {
+    const { product, stock } = answer;
+    const name = foodName(product.name);
+    const have = null !== stock && stock.quantity > 0;
+    const ground = have ? 'yellow' : 'green';
+
+    return (
+      <Screen
+        ground={ground}
+        hero={<HeroPlate ground={ground} dish="empty" food={artFor(name)} />}
+        top={<TopBar picto="close" onPress={close} />}
+        zone={
+          have ? (
+            <>
+              <BigTitle ground={ground}>
+                {`Oui, il en reste\u00a0${amountText({ displayQuantity: stock.quantity, displayUnit: stock.unitLabel, quantityIsEstimated: false })}`}
+              </BigTitle>
+              <Lead ground={ground}>{`${name}.${null === stock.nextUseBy ? '' : ` À manger ${byWhen(stock.nextUseBy, new Date())}.`}`}</Lead>
+            </>
+          ) : (
+            <>
+              <BigTitle ground={ground}>{'Non,\nplus du tout'}</BigTitle>
+              <Lead ground={ground}>{`${name} : vous pouvez en prendre.`}</Lead>
+            </>
+          )
+        }
+      >
+        {null !== error ? <Notice>{error}</Notice> : null}
+        {have ? null : <Button label="L'ajouter à la liste" onPress={() => void addToList(product)} loading={adding} />}
+        <Button label="Vérifier un autre produit" kind={have ? 'main' : 'quiet'} onPress={another} />
+        {have ? <Button label="Voir ma liste" kind="quiet" onPress={() => router.dismissTo('/shopping-list')} /> : null}
+      </Screen>
+    );
+  }
 
   return (
-    <Card style={styles.card}>
-      <Text style={styles.productName}>{product.displayName}</Text>
-      {currentStock ? (
-        <Text style={styles.stockText}>
-          Vous avez déjà {currentStock.quantity} {currentStock.unitLabel}
-          {currentStock.nextUseBy ? `, à consommer avant le ${formatDate(currentStock.nextUseBy)}` : ''}.
-        </Text>
-      ) : (
-        <Text style={styles.stockText}>Rien en stock actuellement pour ce produit.</Text>
-      )}
-      <Button label="Scanner un autre produit" onPress={onScanNext} style={styles.spaced} />
-    </Card>
+    <>
+      <StatusBar style="light" />
+      <Screen
+        ground="night"
+        top={
+          <TopBar picto="close" onPress={close} onNight>
+            <RoundButton
+              picto="torch"
+              label={torch ? 'Éteindre la lampe' : 'Allumer la lampe'}
+              size={touch}
+              fill={torch ? palette.white : palette.nightFill}
+              color={torch ? palette.ink : palette.white}
+              onPress={() => {
+                haptics.select();
+                setTorch((on) => !on);
+              }}
+            />
+          </TopBar>
+        }
+        zone={
+          <>
+            <BigTitle ground="night" small>
+              On en a déjà ?
+            </BigTitle>
+            <ScanPlate size={Math.min(width - 2 * gutter, height * 0.4, 360)}>
+              {active ? (
+                <CameraView
+                  style={StyleSheet.absoluteFill}
+                  facing="back"
+                  enableTorch={torch}
+                  barcodeScannerSettings={{ barcodeTypes: [...RETAIL_BARCODE_TYPES] }}
+                  onBarcodeScanned={(event) => void onScanned(event)}
+                />
+              ) : null}
+            </ScanPlate>
+          </>
+        }
+      >
+        <SectionTitle>{looking ? 'Je regarde dans vos placards' : 'Montrez le code-barres'}</SectionTitle>
+        {null !== error ? (
+          <Notice>{`${error} Représentez le produit.`}</Notice>
+        ) : (
+          <Text style={[type.body, styles.ink]}>{"Je vous dis ce qu'il en reste à la maison."}</Text>
+        )}
+        <Button label="Fermer" kind="quiet" onPress={close} />
+      </Screen>
+    </>
   );
 }
 
-function formatDate(iso: string): string {
-  const [year, month, day] = iso.split('-').map(Number);
-  return new Date(year, month - 1, day).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
-}
-
-const styles = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: '#000000' },
-  paused: { backgroundColor: '#000000' },
-  centered: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing.xl,
-    backgroundColor: colors.ground,
-  },
-  title: { ...text.title, marginBottom: spacing.sm, textAlign: 'center' },
-  description: { ...text.small, textAlign: 'center' },
-  action: { alignSelf: 'stretch', marginTop: spacing.xl },
-  overlay: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl },
-  reticle: { width: '82%', maxWidth: 320, height: 170 },
-  corner: { position: 'absolute', width: 26, height: 26, borderColor: '#FFFFFF' },
-  cornerTopLeft: { top: 0, left: 0, borderTopWidth: 2, borderLeftWidth: 2 },
-  cornerTopRight: { top: 0, right: 0, borderTopWidth: 2, borderRightWidth: 2 },
-  cornerBottomLeft: { bottom: 0, left: 0, borderBottomWidth: 2, borderLeftWidth: 2 },
-  cornerBottomRight: { bottom: 0, right: 0, borderBottomWidth: 2, borderRightWidth: 2 },
-  hint: {
-    ...text.label,
-    color: '#FFFFFF',
-    marginTop: spacing.xl,
-    textShadowColor: 'rgba(0,0,0,0.7)',
-    textShadowRadius: 6,
-  },
-  card: { width: '100%' },
-  loadingText: { ...text.body, textAlign: 'center' },
-  errorText: { ...text.body, color: thermal.critical.line },
-  productName: text.heading,
-  stockText: { ...text.small, marginTop: spacing.md },
-  spaced: { marginTop: spacing.lg },
-  footer: { position: 'absolute', bottom: spacing.xl, left: spacing.xl, right: spacing.xl },
-});
+const styles = StyleSheet.create({ ink: { color: palette.ink } });

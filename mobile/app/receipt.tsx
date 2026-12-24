@@ -199,7 +199,7 @@ export default function ReceiptScreen() {
         purpose="La caméra sert à photographier le ticket. La photo est lue, puis oubliée."
         onAsk={() => void requestPermission()}
         onClose={close}
-        onWrite={() => router.replace('/add')}
+        instead={{ label: 'Écrire à la main', onPress: () => router.replace('/add') }}
       />
     );
   }

@@ -12,7 +12,7 @@ const isState = (note: string) =>
     .split(/[^a-z]+/)
     .every((word) => '' === word || STATES.has(word));
 
-const withoutSize = (name: string) => name.replace(/(\S)\s+\d+(?:[.,]\d+)?\s?(?:g|kg|ml|cl|l)$/i, '$1');
+const withoutSize = (name: string) => name.replace(/(\S)\s+(?:\d+\s?x\s?)?\d+(?:[.,]\d+)?\s?(?:g|kg|ml|cl|l)$/i, '$1');
 
 /**
  * The name of a food in a recipe, without what the model adds to it: « Pomme de

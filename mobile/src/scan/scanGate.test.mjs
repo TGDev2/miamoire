@@ -72,3 +72,12 @@ test('un code oublié compte de nouveau sans quitter le cadre', () => {
 
   assert.deepEqual(readInFrame(scanGate, '3017620422003', 10 * FRAME_MS, 10), [2]);
 });
+
+test('un code tenu pour présenté ne répond pas tant qu’il reste dans le cadre', () => {
+  const scanGate = gate();
+
+  scanGate.hold('3017620422003', 0);
+
+  assert.deepEqual(readInFrame(scanGate, '3017620422003', FRAME_MS, 10), []);
+  assert.deepEqual(readInFrame(scanGate, '3017620422003', 5000, 10), [2]);
+});
