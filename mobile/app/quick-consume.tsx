@@ -16,6 +16,7 @@ import { Breakdown, Waiting } from '../src/design/states';
 import { corner, palette, space, type } from '../src/design/tokens';
 import * as haptics from '../src/haptics';
 import { parseQuantity } from '../src/recipes/usedFoods';
+import { canTakeOne } from '../src/stock/StockRow';
 import { amountText, matches, nameOf, oneLess, rowDetail } from '../src/stock/stockText';
 
 /** One shows a food, the other finds any of them: enough to answer, short enough to read. */
@@ -30,7 +31,8 @@ export default function QuickMealScreen() {
   const { notify } = useFeedback();
 
   const [likely, setLikely] = useState<StockItem[] | null>(null);
-  const [stock, setStock] = useState<StockItem[]>([]);
+  /** Read apart: the likely foods answer first, the whole cupboards are only for the search. */
+  const [stock, setStock] = useState<StockItem[] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [needle, setNeedle] = useState('');
@@ -42,9 +44,12 @@ export default function QuickMealScreen() {
   const load = useCallback(async () => {
     setFailure(null);
     try {
-      const [candidates, all] = await Promise.all([api.quickConsumeCandidates(), api.stockItems()]);
+      const all = api.stockItems();
+      all.then(({ items }) => setStock(items)).catch(() => undefined);
+      const candidates = await api.quickConsumeCandidates();
+      // Nothing opened lately: whether there is anything at all is worth the wait.
+      if (0 === candidates.items.length) await all;
       setLikely(candidates.items.map(({ stockItem }) => stockItem));
-      setStock(all.items);
       setOpenId((current) => current ?? candidates.items[0]?.stockItem.id ?? null);
     } catch (exception) {
       setFailure(loadFailureText(exception));
@@ -59,7 +64,7 @@ export default function QuickMealScreen() {
 
   const wanted = needle.trim();
   const found = useMemo(
-    () => stock.filter((item) => matches(item, { needle: wanted, location: null, category: null, day: null })).slice(0, FOUND),
+    () => (stock ?? []).filter((item) => matches(item, { needle: wanted, location: null, day: null })).slice(0, FOUND),
     [stock, wanted],
   );
   const close = () => (router.canGoBack() ? router.back() : router.replace('/today'));
@@ -100,7 +105,7 @@ export default function QuickMealScreen() {
     void eat(item, `other-${quantity}`, (key) => api.consume(item.id, { mode: 'quantity', quantity }, key));
   }
 
-  if (0 === stock.length) {
+  if (null !== stock && 0 === stock.length) {
     return (
       <Screen
         ground="coral"
@@ -138,7 +143,6 @@ export default function QuickMealScreen() {
         renderItem={(item) => {
           const open = item.id === openId;
           const { request } = oneLess(item);
-          const single = item.isDiscreteUnit || item.numberOfPackages > 1 || null !== item.openPackageQuantity;
 
           return (
             <View style={open && styles.open}>
@@ -163,7 +167,7 @@ export default function QuickMealScreen() {
               </Pressable>
               {open ? (
                 <View style={styles.answers}>
-                  {single && !item.spice ? (
+                  {canTakeOne(item) ? (
                     <Button
                       label={item.isDiscreteUnit ? 'Un seul' : 'Un paquet'}
                       onPress={() => void eat(item, 'one', (key) => api.consume(item.id, request, key))}
@@ -211,7 +215,9 @@ export default function QuickMealScreen() {
           <Text style={[type.body, styles.ink]}>
             {'' === wanted
               ? "Rien n'a été entamé récemment. Cherchez l'aliment par son nom."
-              : `Je n'ai pas de « ${wanted} » dans vos placards.`}
+              : null === stock
+                ? 'Je cherche dans vos placards…'
+                : `Je n'ai pas de « ${wanted} » dans vos placards.`}
           </Text>
         }
       />

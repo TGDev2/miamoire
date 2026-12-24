@@ -9,17 +9,17 @@ import { BigTitle, Lead, Screen, SectionTitle, TopBar } from './layout';
 import { HeroPlate, Plate } from './Plate';
 import { corner, grounds, gutter, palette, space, type, type Ground } from './tokens';
 
-/** A wait: an empty plate, and what is being done. */
-export function Waiting({ label, ground = 'white' }: { label?: string; ground?: Ground }) {
+/** A wait: an empty plate, and what is being done. With a ground, it already has the color of the page to come. */
+export function Waiting({ label, ground }: { label?: string; ground?: Ground }) {
   return (
     <View
-      style={styles.waiting}
+      style={[styles.waiting, undefined !== ground && { backgroundColor: grounds[ground].base }]}
       accessible
       accessibilityRole="progressbar"
       accessibilityLabel={label ?? 'Chargement en cours'}
     >
       <View style={styles.plate}>
-        <Plate ground={ground} size={132} />
+        <Plate ground={ground ?? 'white'} size={132} />
         <ActivityIndicator color={palette.ink} style={StyleSheet.absoluteFill} />
       </View>
       {label ? <Text style={[type.label, styles.waitingLabel]}>{label}</Text> : null}

@@ -13,6 +13,7 @@ import { HeroPlate, Plate } from '../src/design/Plate';
 import { Breakdown, Waiting } from '../src/design/states';
 import { palette, type } from '../src/design/tokens';
 import * as haptics from '../src/haptics';
+import { foodName } from '../src/recipes/foodName';
 import { isSameFood } from '../src/stock/useStockItem';
 
 /**
@@ -104,6 +105,7 @@ export default function CutsScreen() {
 
   const [entry] = queue;
   const { variant } = entry;
+  const name = foodName(variant.culinaryLabel);
   const options = reference.productCuts.filter(({ value }) => variant.plausibleCuts.includes(value));
   const usual = reference.productCuts.find(({ value }) => value === entry.suggestedCut)?.label.toLowerCase();
 
@@ -117,9 +119,9 @@ export default function CutsScreen() {
       }
       zone={
         <>
-          <Plate ground="yellow" size={210} dish="empty" food={artFor(variant.culinaryLabel)} style={styles.plate} />
+          <Plate ground="yellow" size={210} dish="empty" food={artFor(name)} style={styles.plate} />
           <BigTitle ground="yellow" small>
-            {`${variant.culinaryLabel} : sous quelle forme ?`}
+            {`${name} : sous quelle forme ?`}
           </BigTitle>
           <Lead ground="yellow">La cuisson en dépend : un morceau fin cuit en trois minutes, une pièce entière en vingt.</Lead>
         </>

@@ -128,8 +128,9 @@ export function ListScreen<Item, Section extends { title: string }>({
 
   return (
     <View style={[styles.page, { backgroundColor: palette.white }]}>
-      {/* Pulled down, the page shows its own ground and not a white gap. */}
-      <View style={[styles.behind, { backgroundColor: grounds[ground].base }]} />
+      {/* Pulled down on iOS, the page shows its own ground and not a white gap. Android does
+          not pull: there it would only show as a hairline between two rows. */}
+      {'ios' === Platform.OS ? <View style={[styles.behind, { backgroundColor: grounds[ground].base }]} /> : null}
       <AnimatedSections<Item, Section>
         sections={sections}
         keyExtractor={keyOf}

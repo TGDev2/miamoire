@@ -5,7 +5,7 @@ import { BackHandler, Pressable, ScrollView, StyleSheet, Text, TextInput, View }
 import { api, generateOperationKey } from '../../src/api/client';
 import { loadFailureText } from '../../src/api/loadFailure';
 import { createOperationKeys } from '../../src/api/operationKeys';
-import type { Reference, StockItem } from '../../src/api/types';
+import type { StockItem } from '../../src/api/types';
 import { useFeedback } from '../../src/components/Feedback';
 import { Button, Choices, RoundButton, TextLink } from '../../src/design/controls';
 import { artFor } from '../../src/design/foods';
@@ -37,7 +37,6 @@ export default function CupboardsScreen() {
   // The whole inventory, sorted and filtered here: a request per typed letter used to
   // let the answer of a short prefix land after the one of the whole word.
   const [items, setItems] = useState<StockItem[] | null>(null);
-  const [reference, setReference] = useState<Reference | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -45,14 +44,12 @@ export default function CupboardsScreen() {
   const [searching, setSearching] = useState(false);
   const [needle, setNeedle] = useState('');
   const [location, setLocation] = useState<string | null>(null);
-  const [category, setCategory] = useState<string | null>(null);
   const [day, setDay] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [stock, ref] = await Promise.all([api.stockItems(), api.reference()]);
+      const stock = await api.stockItems();
       setItems(stock.items);
-      setReference(ref);
       setFailure(null);
       setError(null);
     } catch (exception) {
@@ -83,7 +80,6 @@ export default function CupboardsScreen() {
     setSearching(false);
     setNeedle('');
     setLocation(null);
-    setCategory(null);
     setDay(null);
   }, []);
 
@@ -100,8 +96,8 @@ export default function CupboardsScreen() {
 
   const present = useMemo(() => (items ?? []).filter(({ id }) => !leaving.has(id)), [items, leaving]);
   const shown = useMemo(
-    () => (searching ? present.filter((item) => matches(item, { needle, location, category, day })) : present),
-    [present, searching, needle, location, category, day],
+    () => (searching ? present.filter((item) => matches(item, { needle, location, day })) : present),
+    [present, searching, needle, location, day],
   );
   const groups = useMemo(() => groupStock(shown), [shown]);
   const first = useMemo(() => eatFirst(present), [present]);
@@ -184,9 +180,8 @@ export default function CupboardsScreen() {
     { value: EVERYWHERE, label: 'Tout' },
     ...(['fridge', 'pantry', 'freezer'] as const).map((value) => ({ value, label: capital(placeName(value)) })),
   ];
-  const kinds = (reference?.categories ?? []).filter((name) => present.some(({ variant }) => variant.category === name));
   const wanted = needle.trim();
-  const filtered = '' !== wanted || null !== location || null !== category || null !== day;
+  const filtered = '' !== wanted || null !== location || null !== day;
 
   return (
     <ListScreen<StockItem, { title: string }>
@@ -234,16 +229,6 @@ export default function CupboardsScreen() {
                 onPress={(value) => setLocation(EVERYWHERE === value || value === location ? null : value)}
               />
             </Strip>
-            {kinds.length > 1 ? (
-              <Strip>
-                <Choices
-                  onGround
-                  options={kinds.map((name) => ({ value: name, label: name }))}
-                  selected={null === category ? [] : [category]}
-                  onPress={(value) => setCategory(value === category ? null : value)}
-                />
-              </Strip>
-            ) : null}
             {null !== week ? <Week counts={week} selected={day} onSelect={(value) => setDay(value === day ? null : value)} /> : null}
           </>
         ) : first.length > 0 ? (

@@ -1,8 +1,12 @@
 import type { StockItem, StockMovement, StorageLocation } from '../api/types.ts';
 import { deadlineOf } from '../deadline.ts';
 import { fold } from '../design/foods.ts';
-import { inSentence, whenText } from '../dinner/tonight.ts';
+import { inSentence, whenText as spokenDay } from '../dinner/tonight.ts';
+import { foodName } from '../recipes/foodName.ts';
 import { frenchNumber } from '../recipes/quantity.ts';
+
+/** « 1er janvier » stays on one line. */
+const whenText = (days: number, iso: string) => spokenDay(days, iso).replace(/(\d|er) /, '$1\u00a0');
 
 /** Up to there, a food goes to the front of the cupboards. */
 const FIRST_DAYS = 14;
@@ -81,7 +85,16 @@ const byDeadline = (a: StockItem, b: StockItem) =>
 
 const byName = (a: StockItem, b: StockItem) => nameOf(a).localeCompare(nameOf(b), 'fr');
 
-export const nameOf = (item: StockItem) => item.variant.culinaryLabel;
+export const nameOf = (item: StockItem) => foodName(item.variant.culinaryLabel);
+
+/** Its shape, when it says something the name does not: two chickens may differ only by it. */
+function shapeOf({ variant }: StockItem): string | null {
+  const label = variant.cutLabel?.toLowerCase() ?? null;
+  if (null === label || 'whole' === variant.cut) return null;
+  const said = fold(nameOf({ variant } as StockItem));
+
+  return fold(label).split(/[^a-z]+/).some((word) => word.length > 3 && said.includes(word)) ? null : label;
+}
 
 /** Everything, from what presses to what waits. What has no deadline is found by its name. */
 export function groupStock(items: readonly StockItem[]): StockGroup[] {
@@ -119,14 +132,12 @@ export function isDueOn(item: StockItem, day: number): boolean {
 export interface StockFilter {
   needle: string;
   location: string | null;
-  category: string | null;
   day: number | null;
 }
 
-export function matches(item: StockItem, { needle, location, category, day }: StockFilter): boolean {
+export function matches(item: StockItem, { needle, location, day }: StockFilter): boolean {
   if (null !== day && !isDueOn(item, day)) return false;
   if (null !== location && item.storageLocation !== location) return false;
-  if (null !== category && item.variant.category !== category) return false;
 
   const wanted = fold(needle.trim());
   return '' === wanted || [nameOf(item), item.variant.name, item.variant.brand ?? ''].some((name) => fold(name).includes(wanted));
@@ -137,7 +148,9 @@ export function rowDetail(item: StockItem, grouped = false): string {
   return [
     item.spice ? null : amountText(item),
     grouped && 'freezer' === item.storageLocation ? null : placeName(item.storageLocation),
-    item.isOpened ? 'entamé' : null,
+    // A jar in use is open: its level says the rest.
+    item.isOpened && !item.spice ? 'entamé' : null,
+    shapeOf(item),
   ]
     .filter(Boolean)
     .join(', ');
@@ -148,13 +161,23 @@ const plain = (iso: string) => {
   return `${1 === day ? '1er' : day} ${new Date(year, month - 1, day).toLocaleDateString('fr-FR', { month: 'long' })}`;
 };
 
+const JAR: Readonly<Record<string, string>> = {
+  full: 'plein',
+  three_quarters: 'plein aux trois quarts',
+  half: 'à moitié plein',
+  quarter: 'plein au quart',
+  almost_empty: 'presque vide',
+  empty: 'vide',
+};
+
 /** The one or two sentences under the name of a food: what there is, and until when. */
 export function describe(item: StockItem, now: Date): string {
   const at = PLACES[item.storageLocation]?.at ?? '';
   const { days, date, estimated, basis } = deadlineOf(item);
-  if (item.spice) return `Pot ${item.spice.levelLabel.toLowerCase()}, ${at}.`;
+  if (item.spice) return `Pot ${JAR[item.spice.level] ?? ''}, ${at}.`;
 
-  const packs = item.packages.length > 1 ? `, en ${item.packages.length} exemplaires${item.isOpened ? ' dont un entamé' : ''}` : item.isOpened ? ', entamé' : '';
+  // Sixteen pieces in sixteen packs are sixteen pieces.
+  const packs = item.packages.length > 1 && !item.isDiscreteUnit ? `, en ${item.packages.length} exemplaires${item.isOpened ? ' dont un entamé' : ''}` : item.isOpened ? ', entamé' : '';
   const what = `${amountText(item)} ${at}`;
   const start = capital(what);
 
@@ -199,13 +222,14 @@ export function movementText(movement: StockMovement): { change: string; title: 
   const { quantity, unit, remainingAfter, author, reason, type } = movement;
   const measure = (count: number) => ('piece' === unit ? '' : 'portion' === unit ? ` portion${count >= 2 ? 's' : ''}` : ` ${unit}`);
   const said = null === reason ? undefined : DONE[reason];
+  const dish = 'consumption' === type ? (reason?.match(/^Recette\s*:\s*(.+)$/)?.[1] ?? null) : null;
   const lost = 'deletion' === type && quantity < 0;
   const day = new Date(movement.createdAt).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
   return {
     change: 0 === quantity ? '' : `${quantity > 0 ? SIGNS.more : SIGNS.less} ${frenchNumber(Math.abs(quantity))}${measure(Math.abs(quantity))}`,
-    title: [said ?? KIND[type], author ? `par ${author}` : null].filter(Boolean).join(' '),
-    detail: [undefined === said ? reason : null, day, remainingAfter > 0 ? `il en restait ${frenchNumber(remainingAfter)}${measure(remainingAfter)}` : "il n'en restait plus"]
+    title: [null !== dish ? 'Cuisiné' : (said ?? KIND[type]), author ? `par ${author}` : null].filter(Boolean).join(' '),
+    detail: [dish ?? (undefined === said ? reason : null), day, remainingAfter > 0 ? `il en restait ${frenchNumber(remainingAfter)}${measure(remainingAfter)}` : "il n'en restait plus"]
       .filter(Boolean)
       .join(', '),
     lost,
@@ -220,6 +244,15 @@ export function shareOf(item: Pick<StockItem, 'remainingQuantity' | 'isDiscreteU
 
 /** The food in the middle of a sentence. */
 export const nameInSentence = (item: StockItem) => inSentence(nameOf(item));
+
+/** These keep their « de »: « de haricots », but « d'huile ». */
+const HARD_H = /^h(?:aricot|areng|omard|oumous|achis|addock|alva|uit)/;
+
+/** « de pommes de terre », « d'huile d'olive ». */
+export function ofFood(name: string): string {
+  const said = fold(name);
+  return /^[aeiouyœæ]/.test(said) || (said.startsWith('h') && !HARD_H.test(said)) ? `d'${name}` : `de ${name}`;
+}
 
 /**
  * « One less »: one of what is counted, else one pack, the open one first. A box of

@@ -15,7 +15,7 @@ import { Breakdown, Waiting } from '../src/design/states';
 import { palette, type } from '../src/design/tokens';
 import * as haptics from '../src/haptics';
 import { useSession } from '../src/session/SessionContext';
-import { amountText, nameInSentence, nameOf, placeAt } from '../src/stock/stockText';
+import { amountText, nameInSentence, nameOf, ofFood, placeAt } from '../src/stock/stockText';
 
 /**
  * « Faire le point »: a few foods the cupboards are no longer sure of, one at a
@@ -89,7 +89,7 @@ export default function ReviewScreen() {
     setTotal(total - (queue.length - kept.length));
 
     commitWithUndo({
-      message: `Je ne demanderai plus : ${category}`,
+      message: "Je ne demanderai plus ce genre d'aliment",
       commit: async () => {
         await api.updateHousehold(household.id, { mutedReviewCategories: [...household.mutedReviewCategories, category] });
         await refresh();
@@ -144,7 +144,7 @@ export default function ReviewScreen() {
         <>
           <Plate ground="green" size={210} dish="empty" food={artFor(nameOf(item), Boolean(item.spice))} style={styles.plate} />
           <BigTitle ground="green" small>
-            {`Encore ${amountText(item)} de ${nameInSentence(item)} ?`}
+            {item.spice || 'piece' === item.unit ? `${nameOf(item)} : encore ${item.spice ? 'là' : amountText(item)} ?` : `Encore ${amountText(item)} ${ofFood(nameInSentence(item))} ?`}
           </BigTitle>
           <Lead ground="green">{`${[placeAt(item.storageLocation), ...reasons.map(({ label }) => label)].join('. ')}.`}</Lead>
         </>
@@ -187,7 +187,7 @@ export default function ReviewScreen() {
         />
         <TextLink label="Passer" onPress={next} />
       </View>
-      {category ? <TextLink label={`Ne plus me demander : ${category.toLowerCase()}`} onPress={() => mute(category)} /> : null}
+      {category ? <TextLink label="Ne plus me demander ce genre d'aliment" onPress={() => mute(category)} /> : null}
     </Screen>
   );
 }

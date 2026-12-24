@@ -10,7 +10,7 @@ import { Button, Choices, Field } from '../../../src/design/controls';
 import { BigTitle, Notice, Screen, SectionTitle, TopBar } from '../../../src/design/layout';
 import { Breakdown, Waiting } from '../../../src/design/states';
 import { palette, type } from '../../../src/design/tokens';
-import { isoDay } from '../../../src/dinner/tonight';
+import { daysUntil, isoDay, whenText } from '../../../src/dinner/tonight';
 import { frenchNumber } from '../../../src/recipes/quantity';
 import { parseQuantity } from '../../../src/recipes/usedFoods';
 import { FoodGone } from '../../../src/stock/FoodGone';
@@ -74,13 +74,11 @@ export default function CorrectScreen() {
   const chosenDay = null === date ? written : 'day' === date.kind ? date.day : null;
   const near = NEAR.find(({ value }) => inDays(Number(value)) === chosenDay)?.value;
   const further = null !== chosenDay && undefined === near;
+  /** The year only when the month alone could mean two of them. */
   const longDate = (iso: string) => {
-    const [year, month, day] = iso.split('-').map(Number);
-    return new Date(year, month - 1, day, 12).toLocaleDateString('fr-FR', {
-      day: 'numeric',
-      month: 'long',
-      ...(year === new Date().getFullYear() ? {} : { year: 'numeric' }),
-    });
+    const days = daysUntil(iso, new Date());
+    const text = whenText(Math.max(7, days), iso);
+    return days > 300 || days < -300 ? `${text} ${iso.slice(0, 4)}` : text;
   };
 
   const unit = 'piece' === item.unit ? 'nombre' : item.unitLabel;

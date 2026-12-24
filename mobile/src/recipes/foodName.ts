@@ -12,17 +12,23 @@ const isState = (note: string) =>
     .split(/[^a-z]+/)
     .every((word) => '' === word || STATES.has(word));
 
+const withoutSize = (name: string) => name.replace(/(\S)\s+\d+(?:[.,]\d+)?\s?(?:g|kg|ml|cl|l)$/i, '$1');
+
 /**
  * The name of a food in a recipe, without what the model adds to it: « Pomme de
  * terre (entier) (environ 600 g) - frais, ouvert » is a potato. Any other note
- * stays: « (sans lactose) » may be the reason it was bought.
+ * stays: « (sans lactose) » may be the reason it was bought. What a shop writes
+ * for itself goes too: the size of the pack, the barcode of a bundle.
  */
 export function foodName(label: string): string {
-  let name = label.trim();
+  let name = label
+    .replace(/\s*\((?:\d+\s*x\s*)?\d{8,}\)/gi, '')
+    .replace(/^\d+(?:[.,]\d+)?\s?(?:g|kg|ml|cl|l)\s+(?=\S)/i, '')
+    .trim();
 
   for (;;) {
     const note = name.match(/^(.+?)(?:\s+[-–]\s+([^()]+)|\s*\(([^()]*)\)|,\s*([^(),]+))$/);
-    if (null === note || !isState(note[2] ?? note[3] ?? note[4])) return name;
+    if (null === note || !isState(note[2] ?? note[3] ?? note[4])) return withoutSize(name);
     name = note[1].trim();
   }
 }
