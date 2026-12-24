@@ -266,7 +266,7 @@ function FiredBanner({ alert, onClose }: { alert: FiredAlert | null; onClose: ()
           router.navigate(`/cooking/${encodeURIComponent(alert.sessionId)}`);
         }}
       >
-        <Text style={[type.section, styles.ink]}>{"C'est cuit"}</Text>
+        <Text style={[type.section, styles.ink]}>{"C'est prêt"}</Text>
         <Text style={[type.body, styles.ink]} numberOfLines={2}>
           {alert.label}
         </Text>

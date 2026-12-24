@@ -34,6 +34,15 @@ const HOUR_MS = 3_600_000;
 /** Longer than any meal: the same dish another day starts with nothing ticked. */
 const SESSION_HOURS = 18;
 
-export function isPast(session: Pick<CookingSession, 'createdAt'>, now: number): boolean {
-  return now - session.createdAt > SESSION_HOURS * HOUR_MS;
+/** Everything made and nobody came to the table: the meal is over, the next one is another. */
+const FINISHED_HOURS = 3;
+
+export function isPast(
+  session: Pick<CookingSession, 'createdAt' | 'stepsDone' | 'stepStartedAt' | 'eatenAt'> & { recipe: Pick<CookingSession['recipe'], 'steps'> },
+  now: number,
+): boolean {
+  const finished = undefined === session.eatenAt && session.stepsDone.length >= session.recipe.steps.length;
+  const last = Math.max(session.createdAt, ...Object.values(session.stepStartedAt));
+
+  return finished ? now - last > FINISHED_HOURS * HOUR_MS : now - session.createdAt > SESSION_HOURS * HOUR_MS;
 }

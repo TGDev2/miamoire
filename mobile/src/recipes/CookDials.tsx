@@ -10,7 +10,7 @@ import { displayedRemainingMs, type Timer } from '../timers/timerRules';
 import { itemSpeech, trayItems, type TrayItem } from '../timers/timerTray';
 import { useNow } from '../timers/useNow';
 
-const CAPTIONS = { running: undefined, paused: 'en pause', done: "c'est cuit" } as const;
+const CAPTIONS = { running: undefined, paused: 'en pause', done: "c'est prêt" } as const;
 
 /**
  * The timers of the dish: one fills the plate, several share the table and the

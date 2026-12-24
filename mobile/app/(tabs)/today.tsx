@@ -30,6 +30,8 @@ import { resyncExpiryAlerts } from '../../src/notifications/useExpiryAlerts';
 import { ideasReadyText } from '../../src/recipes/ideas';
 import { OtherAssistant } from '../../src/recipes/OtherAssistant';
 import { useRecipes } from '../../src/recipes/RecipeContext';
+import { useTimers } from '../../src/timers/TimerProvider';
+import { TimerRows } from '../../src/timers/TimerRows';
 import { useShoppingSession } from '../../src/shopping/ShoppingSessionContext';
 
 const NO_DINNER: DinnerResponse = { state: 'none', id: null, ideas: [], failure: null, cookedName: null };
@@ -486,10 +488,17 @@ function Below({
   go: (href: Href) => void;
 }) {
   const ready = ideasReadyText(dishes);
+  const { timers } = useTimers();
   const many = (count: number, one: string, several: string) => `${count} ${count > 1 ? several : one}`;
 
   return (
     <>
+      {timers.length > 0 ? (
+        <>
+          <SectionTitle>Sur le feu</SectionTitle>
+          <TimerRows timers={timers} />
+        </>
+      ) : null}
       {pendingReturn + review + cuts + expired > 0 ? <SectionTitle>Quand vous avez une minute</SectionTitle> : null}
       {pendingReturn > 0 ? (
         <FoodRow
