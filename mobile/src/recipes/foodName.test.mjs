@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { foodName } from './foodName.ts';
+
+test('the notes of the model are not part of the name', () => {
+  assert.equal(foodName('Cotes de Porc Échine (pavé / côte) (environ 180 g la pièce, 540 g au total) - à décongeler'), 'Cotes de Porc Échine');
+  assert.equal(foodName('Pomme de terre (entier) (environ 600 g) - frais, ouvert'), 'Pomme de terre');
+  assert.equal(foodName('Carottes en rondelles, Surgelé (en tranches) - surgelé'), 'Carottes en rondelles');
+  assert.equal(foodName('Vinaigre Balsamique de Modène 500ml - ouvert'), 'Vinaigre Balsamique de Modène 500ml');
+});
+
+test('what may be the reason it was bought stays', () => {
+  for (const label of ['Lait (sans lactose)', 'Pâtes - sans gluten', 'Vin blanc cuisine (déjà cuit)', 'Chou-fleur', 'Lait demi-écrémé', 'Riz']) {
+    assert.equal(foodName(label), label);
+  }
+  assert.equal(foodName('Lait (sans lactose) - ouvert'), 'Lait (sans lactose)');
+});

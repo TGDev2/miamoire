@@ -31,6 +31,7 @@ import { mealSlotOptions } from '../theme';
 import { useTimers } from '../timers/TimerProvider';
 import { TimerTray } from '../timers/TimerTrayView';
 import type { CookRoute } from './CookMode';
+import { foodName } from './foodName';
 import { frenchNumber, quantityText } from './quantity';
 import { readSteps } from './recipeSteps';
 import { utensilsText } from './utensils';
@@ -258,7 +259,7 @@ export function RecipeDetailView({
     );
 
     if (invalid) {
-      setError(`Quantité illisible pour « ${invalid.label} ».`);
+      setError(`Quantité illisible pour « ${foodName(invalid.label)} ».`);
       return;
     }
 
@@ -298,7 +299,7 @@ export function RecipeDetailView({
     try {
       await api.addShoppingListItems(
         recipe.missingIngredients.map((ingredient) => ({
-          label: ingredient.label,
+          label: foodName(ingredient.label),
           quantity: ingredient.quantity,
           unit: ingredient.unit,
         })),
@@ -447,7 +448,7 @@ export function RecipeDetailView({
             <FoodRow
               key={line.key}
               food={artFor(line.label)}
-              title={line.label}
+              title={foodName(line.label)}
               trailing="à vérifier"
               pressing
               onPress={() => void openIngredient(line.key)}
@@ -582,7 +583,7 @@ export function RecipeDetailView({
               <FoodRow
                 key={`missing-${position}`}
                 food={artFor(ingredient.label)}
-                title={ingredient.label}
+                title={foodName(ingredient.label)}
                 detail={ingredient.essential ? undefined : 'facultatif'}
                 trailing={quantityText(ingredient.quantity, ingredient.unit)}
               />
@@ -642,13 +643,13 @@ export function RecipeDetailView({
                 ))
               : recipe.stockConsumptionProposal.map((line) => (
                   <View key={`prop-${line.key}`} style={styles.amountRow}>
-                    <Text style={[type.row, styles.ink, styles.flex]}>{line.label}</Text>
+                    <Text style={[type.row, styles.ink, styles.flex]}>{foodName(line.label)}</Text>
                     <TextInput
                       value={amounts[line.key] ?? ''}
                       onChangeText={(value) => setAmounts((current) => ({ ...current, [line.key]: value }))}
                       keyboardType="decimal-pad"
                       selectTextOnFocus
-                      accessibilityLabel={`Quantité utilisée, ${line.label}`}
+                      accessibilityLabel={`Quantité utilisée, ${foodName(line.label)}`}
                       style={styles.amount}
                     />
                     <Text style={[type.label, styles.muted, styles.unit]}>{'piece' === line.unit ? '' : line.unit}</Text>
@@ -673,7 +674,7 @@ export function RecipeDetailView({
 
       <Dialog visible={null !== confirming} title="Retirer de vos placards ?" onDismiss={() => setConfirming(null)}>
         <Text style={[type.body, styles.ink]}>
-          {(confirming ?? []).map((line) => `${line.label} : ${quantityText(line.quantity, line.unit)}`).join('\n')}
+          {(confirming ?? []).map((line) => `${foodName(line.label)} : ${quantityText(line.quantity, line.unit)}`).join('\n')}
         </Text>
         <Text style={[type.small, styles.muted]}>
           {"Ce qui périme en premier part en premier, et les paquets entamés avant les autres. Si vos placards ont changé entre-temps, rien n'est retiré."}
@@ -697,7 +698,7 @@ export function RecipeDetailView({
 
       <Dialog
         visible={null !== correcting}
-        title={`${correcting?.label ?? ''} : sous quelle forme ?`}
+        title={`${foodName(correcting?.label ?? '')} : sous quelle forme ?`}
         onDismiss={() => setCorrecting(null)}
       >
         <Lead ground="white">{"La cuisson en dépend. Je m'en souviendrai la prochaine fois."}</Lead>
