@@ -20,6 +20,9 @@ const shapes = {
   sliders: '<path d="M5 7h7M18 7h1M5 17h1M12 17h7"/><circle cx="15" cy="7" r="2.6"/><circle cx="9" cy="17" r="2.6"/>',
   heart: '<path d="M12 20S4 14.5 4 9a4.2 4.2 0 0 1 8-2 4.2 4.2 0 0 1 8 2c0 5.5-8 11-8 11z"/>',
   share: '<path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"/>',
+  undo: '<path d="M9 5L4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3"/>',
+  torch: '<path d="M8 4h8v3l-2 4v9h-4v-9L8 7zM12 13v1"/>',
+  camera: '<path d="M4 8.500h4L9.500 6h5L16 8.500h4V19H4z"/><circle cx="12" cy="13.500" r="3"/>',
   home: '<path d="M4 11l8-7 8 7v9H4zM10 20v-5h4v5"/>',
 } as const;
 

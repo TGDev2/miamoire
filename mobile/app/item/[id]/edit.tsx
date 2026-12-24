@@ -13,6 +13,7 @@ import { frenchNumber } from '../../../src/recipes/quantity';
 import { parseQuantity } from '../../../src/recipes/usedFoods';
 import { FoodGone } from '../../../src/stock/FoodGone';
 import { capital, placeName } from '../../../src/stock/stockText';
+import { countedAs } from '../../../src/stock/unitWords';
 import { isSameFood, useStockItem } from '../../../src/stock/useStockItem';
 
 interface Draft {
@@ -22,9 +23,6 @@ interface Draft {
   traits?: ProductTraitValue[];
   cut?: ProductCutValue | null;
 }
-
-/** « Compté : à l'unité », « en portions ». A weight keeps its symbol. */
-const COUNTED: Readonly<Record<string, string>> = { piece: "à l'unité", portion: 'en portions' };
 
 /** What the food is, for good: its name here, its place, its unit, its shape. */
 export default function EditFoodScreen() {
@@ -110,8 +108,6 @@ export default function EditFoodScreen() {
           </BigTitle>
         }
       >
-        {null !== error ? <Notice>{error}</Notice> : null}
-
         <Field
           label="Son nom chez vous"
           value={name}
@@ -134,7 +130,7 @@ export default function EditFoodScreen() {
           <>
             <SectionTitle>Compté</SectionTitle>
             <Choices
-              options={reference.units.map(({ value, label }) => ({ value, label: COUNTED[value] ?? `en ${label}` }))}
+              options={reference.units.map(countedAs)}
               selected={[unit?.value ?? item.unit]}
               onPress={(value) => {
                 const next = reference.units.find((option) => option.value === value) ?? null;
@@ -185,6 +181,7 @@ export default function EditFoodScreen() {
           </>
         ) : null}
 
+        {null !== error ? <Notice>{error}</Notice> : null}
         <Button
           label="Enregistrer"
           onPress={() => void save()}

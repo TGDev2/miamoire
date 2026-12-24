@@ -13,19 +13,20 @@ import {
 } from 'react-native';
 
 import { Pictogram, type Picto } from './icons';
-import { corner, face, palette, space, touch, type } from './tokens';
+import { corner, face, grounds, palette, space, touch, type } from './tokens';
 
-export type ButtonKind = 'main' | 'quiet' | 'white' | 'loss' | 'final';
+export type ButtonKind = 'main' | 'quiet' | 'white' | 'go' | 'loss' | 'final';
 
 /**
  * `main` is the answer to the title, once per screen. `quiet` is on the sheet,
- * `white` on a ground. `loss` opens a question about something that goes away;
+ * `white` on a ground, `go` ends a gesture that repeats. `loss` opens a question about something that goes away;
  * `final` is the answer to that question, in the dialog only.
  */
 const buttons: Record<ButtonKind, { fill: string; pressed: string; text: string }> = {
   main: { fill: palette.ink, pressed: palette.inkPressed, text: palette.white },
   quiet: { fill: palette.mist, pressed: palette.mistPressed, text: palette.ink },
   white: { fill: palette.white, pressed: palette.mist, text: palette.ink },
+  go: { fill: grounds.coral.base, pressed: grounds.coral.shade, text: palette.ink },
   loss: { fill: palette.alertWash, pressed: palette.alertWashPressed, text: palette.alert },
   final: { fill: palette.alert, pressed: palette.alertPressed, text: palette.white },
 };

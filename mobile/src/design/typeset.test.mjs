@@ -14,5 +14,6 @@ test('a sign never starts a line', () => {
 test('a number stays with its unit, and only with a unit', () => {
   assert.equal(shown('Encore environ 2,5 kg de riz'), 'Encore environ 2,5_kg de riz');
   assert.equal(shown('Il en restera 15 cl.'), 'Il en restera 15_cl.');
+  assert.equal(shown('Lait, 2 × 1 L'), 'Lait, 2_×_1_L');
   assert.equal(shown('4 gousses, 3 lardons'), '4 gousses, 3 lardons');
 });

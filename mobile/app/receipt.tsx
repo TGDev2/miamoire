@@ -1,17 +1,21 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useFocusEffect, useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Image, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { SvgXml } from 'react-native-svg';
 
 import { ApiError, api } from '../src/api/client';
 import type { ReceiptDuplicate, ReceiptReading } from '../src/api/types';
 import { useFeedback } from '../src/components/Feedback';
-import { Button, Card, ErrorBanner, Icon, Loader } from '../src/components/ui';
+import { Button, TextLink } from '../src/design/controls';
+import { BigTitle, Dialog, Lead, Screen, TopBar } from '../src/design/layout';
+import { HeroPlate, Plate } from '../src/design/Plate';
+import { Waiting } from '../src/design/states';
+import { corner, grounds, gutter, palette, space, type } from '../src/design/tokens';
 import * as haptics from '../src/haptics';
+import { CameraRefused } from '../src/scan/CameraRefused';
 import { useShoppingSession } from '../src/shopping/ShoppingSessionContext';
-import { groupLines } from '../src/shopping/triage';
-import { colors, font, radius, spacing, text, thermal } from '../src/theme';
 
 /** A long receipt does not fit one frame: up to three photos, read as one. */
 const MAX_PHOTOS = 3;
@@ -24,7 +28,7 @@ const MAX_PHOTOS = 3;
 const PHOTO_QUALITY = 0.6;
 
 /** Said when the reading service itself is out: the two other ways in still work. */
-const DEGRADED_HINT = 'Le scanner et la liste de courses fonctionnent sans le service de lecture.';
+const DEGRADED_HINT = 'Le scanner et la liste de courses marchent toujours.';
 
 interface Photo {
   uri: string;
@@ -35,15 +39,12 @@ interface Photo {
 }
 
 /**
- * Le ticket de caisse, lu en une fois.
- *
- * One photo instead of one scan per product: the server reads the lines,
- * resolves each as a basket line, and sets aside what is not food. The lines
- * land in the basket already resolved, and the triage shows what came in.
+ * The receipt, read at once: one photo instead of one scan per product. Its
+ * lines land in the basket already resolved, and the return shows what came in.
  */
 export default function ReceiptScreen() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
   const { notify } = useFeedback();
   const { addReceiptReading } = useShoppingSession();
   const [permission, requestPermission] = useCameraPermissions();
@@ -57,6 +58,11 @@ export default function ReceiptScreen() {
   const [capturing, setCapturing] = useState(false);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /**
+   * The same receipt was read these last weeks: same shop, date and total.
+   * Nothing is added before the person says so.
+   */
+  const [twice, setTwice] = useState<{ reading: ReceiptReading; duplicate: ReceiptDuplicate } | null>(null);
 
   const camera = useRef<CameraView>(null);
   /** The reading in flight: « Annuler » and leaving the screen abort it. */
@@ -88,7 +94,6 @@ export default function ReceiptScreen() {
   }, []);
 
   const count = photos.length;
-  const plural = count > 1 ? 's' : '';
   const showCamera = active && !reading && count < MAX_PHOTOS && (framing || 0 === count);
 
   function openCamera() {
@@ -116,7 +121,7 @@ export default function ReceiptScreen() {
       setFraming(false);
     } catch {
       haptics.failure();
-      setError("La photo n'a pas pu être prise. Réessayez.");
+      notify("La photo n'a pas pu être prise. Réessayez.");
     } finally {
       setCapturing(false);
     }
@@ -153,12 +158,12 @@ export default function ReceiptScreen() {
 
       if (0 === reading.lines.length && 0 === reading.ignored.length) {
         haptics.failure();
-        setError("Aucune ligne d'article n'a été lue sur ce ticket. Reprenez la photo de plus près, le ticket bien à plat.");
+        setError('Reprenez la photo de plus près, le ticket bien à plat et bien éclairé.');
         return;
       }
 
       if (null !== reading.duplicateOf) {
-        askBeforeDuplicate(reading, reading.duplicateOf);
+        setTwice({ reading, duplicate: reading.duplicateOf });
         return;
       }
 
@@ -179,257 +184,210 @@ export default function ReceiptScreen() {
   /** The lines join the basket and the triage opens: the normal end of a read. */
   function accept(reading: ReceiptReading) {
     const added = addReceiptReading(reading);
-    const { toDecide, ready } = groupLines(added);
     haptics.success();
-    notify(summary(added.length, ready.length, toDecide.length));
+    notify(1 === added.length ? 'Ticket lu : un produit' : `Ticket lu : ${added.length} produits`);
     router.replace('/shopping-review');
   }
 
-  /**
-   * The same receipt was read these last weeks — same shop, date and total.
-   * Nothing is added before the person says so; « Ne pas ajouter » keeps the
-   * photos and shows no error, since reading twice says nothing about them.
-   */
-  function askBeforeDuplicate(reading: ReceiptReading, duplicate: ReceiptDuplicate) {
-    const lines = `${duplicate.lineCount} ligne${duplicate.lineCount > 1 ? 's' : ''}`;
+  const close = () => (router.canGoBack() ? router.back() : router.replace('/today'));
 
-    Alert.alert(
-      'Ticket déjà lu',
-      `Ce ticket a été lu le ${formatReadAt(duplicate.readAt)} (${lines}). L'ajouter quand même ?`,
-      [
-        { text: 'Ne pas ajouter', style: 'cancel', onPress: () => haptics.removed() },
-        { text: 'Ajouter quand même', onPress: () => accept(reading) },
-      ],
-      { cancelable: true, onDismiss: () => haptics.removed() },
+  if (!permission) return <Waiting ground="night" />;
+  if (!permission.granted) {
+    return (
+      <CameraRefused
+        permission={permission}
+        purpose="La caméra sert à photographier le ticket. La photo est lue, puis oubliée."
+        onAsk={() => void requestPermission()}
+        onClose={close}
+        onWrite={() => router.replace('/add')}
+      />
     );
   }
 
-  function cancel() {
-    controller.current?.abort();
+  if (reading) {
+    return (
+      <>
+        <StatusBar style="light" />
+        <Screen
+          ground="night"
+          zone={
+            <>
+              <Plate ground="night" size={300} dish="ticket" style={styles.centered} />
+              <BigTitle ground="night">Je lis votre ticket</BigTitle>
+              <Lead ground="night">Ligne par ligne, quarante secondes au plus.</Lead>
+            </>
+          }
+        >
+          <Button label="Annuler" kind="quiet" onPress={() => controller.current?.abort()} />
+        </Screen>
+      </>
+    );
   }
 
-  if (!permission) {
-    return <Loader label="Vérification de l'autorisation caméra" />;
+  if (null !== error) {
+    return (
+      <>
+        <StatusBar style="light" />
+        <Screen
+          ground="night"
+          hero={<HeroPlate ground="night" broken />}
+          top={<TopBar picto="close" onPress={close} onNight />}
+          zone={
+            <>
+              <BigTitle ground="night">{"Je n'arrive pas à le lire"}</BigTitle>
+              <Lead ground="night">{error}</Lead>
+            </>
+          }
+        >
+          <Button label="Reprendre la photo" hint="Remplace la dernière photo" onPress={retakeLast} />
+          <Button label={count > 1 ? 'Réessayer avec celles-ci' : 'Réessayer avec celle-ci'} kind="quiet" onPress={() => void read()} />
+          <Button label="Scanner les produits" kind="quiet" onPress={() => router.replace('/scan')} />
+        </Screen>
+      </>
+    );
   }
 
-  if (!permission.granted) {
-    // Après un second refus sur Android, `requestPermission()` se résout sans
-    // rien afficher : le réglage système est alors le seul chemin (voir `scan.tsx`).
-    const settingsOnly = !permission.canAskAgain;
+  if (showCamera) {
+    // Portrait, like a receipt: more lines per photo than a landscape frame.
+    const frame = Math.min(width - 2 * gutter, height * 0.5 * 0.75);
 
     return (
-      <View style={[styles.permission, { paddingTop: spacing.xxl }]}>
-        <View style={styles.permissionIcon}>
-          <Icon name="camera-outline" size={22} color={colors.inkMuted} />
-        </View>
-        <Text style={[text.title, styles.permissionTitle]}>Autoriser la caméra</Text>
-        <Text style={[text.small, styles.permissionText]}>
-          {settingsOnly
-            ? "L'autorisation a été refusée pour cette application. Elle se réactive depuis les réglages du téléphone."
-            : 'Elle sert ici à photographier le ticket de caisse. La photo est lue par le service de recettes puis oubliée.'}
-        </Text>
-        <Button
-          label={settingsOnly ? 'Ouvrir les réglages' : 'Autoriser la caméra'}
-          icon={settingsOnly ? 'cog-outline' : undefined}
-          onPress={() => {
-            if (settingsOnly) void Linking.openSettings();
-            else void requestPermission();
-          }}
-          style={styles.permissionAction}
-        />
-        <Button label="Revenir en arrière" variant="secondary" onPress={() => router.back()} style={styles.permissionAction} />
-      </View>
+      <>
+        <StatusBar style="light" />
+        <Screen
+          ground="night"
+          top={<TopBar picto={count > 0 ? 'back' : 'close'} onPress={count > 0 ? () => setFraming(false) : close} onNight />}
+          zone={
+            <>
+              <BigTitle ground="night" small>
+                {count > 0 ? 'La suite du ticket' : 'Le ticket,\nbien à plat'}
+              </BigTitle>
+              <View style={[styles.frame, { width: frame, height: frame / 0.75 }]}>
+                <CameraView ref={camera} style={StyleSheet.absoluteFill} facing="back" onCameraReady={() => setCameraReady(true)} />
+                <Corners width={frame} height={frame / 0.75} />
+              </View>
+            </>
+          }
+        >
+          <View style={styles.shutterRow}>
+            <Text style={[type.label, styles.side]}>{`Photo ${count + 1} sur ${MAX_PHOTOS}`}</Text>
+            <Pressable
+              onPress={() => void capture()}
+              disabled={!cameraReady || capturing}
+              accessibilityRole="button"
+              accessibilityLabel="Prendre la photo"
+              accessibilityState={{ disabled: !cameraReady || capturing, busy: capturing }}
+              style={({ pressed }) => [styles.shutter, (pressed || capturing) && styles.shutterPressed, !cameraReady && styles.waiting]}
+            >
+              <View style={styles.shutterRing} />
+            </Pressable>
+            <View style={styles.side} />
+          </View>
+        </Screen>
+      </>
     );
   }
 
   return (
-    <ScrollView
-      contentContainerStyle={[styles.container, { paddingBottom: spacing.xl + insets.bottom }]}
-      keyboardShouldPersistTaps="handled"
-    >
-      <Text style={text.body}>
-        Demandez le ticket en caisse, ou photographiez le ticket dématérialisé. Jusqu'à 3 photos pour un long
-        ticket.
-      </Text>
+    <>
+      <StatusBar style="light" />
+      <Screen
+        ground="night"
+        top={<TopBar picto="close" onPress={close} onNight />}
+        zone={
+          <>
+            <BigTitle ground="night" small>
+              {'Tout le ticket\ny est ?'}
+            </BigTitle>
+            <View style={styles.photos}>
+              {photos.map((photo, index) => (
+                <View key={photo.uri} style={styles.photo}>
+                  <Image source={{ uri: photo.uri }} style={styles.image} resizeMode="cover" accessibilityLabel={`Photo ${index + 1} du ticket`} />
+                  <TextLink label="Retirer" color={palette.white} onPress={() => removePhoto(index)} />
+                </View>
+              ))}
+            </View>
+          </>
+        }
+      >
+        <Text style={[type.body, styles.ink]}>{"Jusqu'à trois photos pour un long ticket. Elles sont lues, puis oubliées."}</Text>
+        <Button label="Lire le ticket" onPress={() => void read()} />
+        {count < MAX_PHOTOS ? <Button label="Ajouter une photo" kind="quiet" picto="camera" onPress={openCamera} /> : null}
 
-      <View style={styles.banner}>
-        <ErrorBanner message={error} />
-      </View>
-
-      {reading ? (
-        <Card level="safe" style={styles.stateCard}>
-          <Loader label="Lecture du ticket…" />
-          <Text style={[text.small, styles.stateHint]}>
-            Entre cinq et quarante secondes : le modèle lit chaque ligne du ticket.
+        <Dialog visible={null !== twice} title="Ce ticket, je l'ai déjà lu" onDismiss={() => setTwice(null)}>
+          <Text style={[type.body, styles.ink]}>
+            {null === twice ? '' : `C'était ${readAt(twice.duplicate)}. L'ajouter encore compterait tout deux fois.`}
           </Text>
-          <Button label="Annuler" variant="ghost" onPress={cancel} style={styles.stateAction} />
-        </Card>
-      ) : null}
-
-      {showCamera ? (
-        <View style={styles.framing}>
-          <CameraView ref={camera} style={styles.camera} facing="back" onCameraReady={() => setCameraReady(true)} />
-          <Text style={styles.cameraHint}>Ticket à plat, bien éclairé, le texte net</Text>
           <Button
-            label={count > 0 ? `Prendre la photo ${count + 1}` : 'Prendre la photo'}
-            icon="camera"
-            onPress={() => void capture()}
-            loading={capturing}
-            disabled={!cameraReady}
-            style={styles.spaced}
+            label="Ne pas l'ajouter"
+            onPress={() => {
+              haptics.removed();
+              setTwice(null);
+            }}
           />
-          {count > 0 ? (
-            <Button label="Garder les photos prises" variant="ghost" onPress={() => setFraming(false)} style={styles.spaced} />
-          ) : null}
-        </View>
-      ) : null}
+          <Button
+            label="L'ajouter quand même"
+            kind="quiet"
+            onPress={() => {
+              if (null === twice) return;
+              setTwice(null);
+              accept(twice.reading);
+            }}
+          />
+        </Dialog>
+      </Screen>
+    </>
+  );
+}
 
-      {count > 0 ? (
-        <>
-          <Text style={styles.photosLabel}>{`${count} photo${plural} sur ${MAX_PHOTOS}`}</Text>
-          <View style={styles.thumbnails}>
-            {photos.map((photo, index) => (
-              <View key={photo.uri} style={styles.thumbnail}>
-                <Image
-                  source={{ uri: photo.uri }}
-                  style={styles.thumbnailImage}
-                  resizeMode="cover"
-                  accessibilityLabel={`Photo ${index + 1} du ticket`}
-                />
-                <Pressable
-                  onPress={() => removePhoto(index)}
-                  disabled={reading}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Retirer la photo ${index + 1}`}
-                  accessibilityState={{ disabled: reading }}
-                  style={({ pressed }) => [styles.remove, pressed && styles.removePressed]}
-                >
-                  <Text style={styles.removeText}>Retirer</Text>
-                </Pressable>
-              </View>
-            ))}
-          </View>
+/** Round corners drawn over the camera: Android does not clip it. */
+function Corners({ width, height }: { width: number; height: number }) {
+  const r = corner.card;
+  const hole = `M${r} 0H${width - r}A${r} ${r} 0 0 1 ${width} ${r}V${height - r}A${r} ${r} 0 0 1 ${width - r} ${height}H${r}A${r} ${r} 0 0 1 0 ${height - r}V${r}A${r} ${r} 0 0 1 ${r} 0Z`;
 
-          {!reading ? (
-            <>
-              {error && !showCamera ? (
-                <Button
-                  label="Reprendre la photo"
-                  variant="secondary"
-                  icon="camera-retake-outline"
-                  onPress={retakeLast}
-                  hint="Remplace la dernière photo"
-                  style={styles.spaced}
-                />
-              ) : !showCamera && count < MAX_PHOTOS ? (
-                <Button
-                  label="Autre photo"
-                  variant="secondary"
-                  icon="camera-plus-outline"
-                  onPress={openCamera}
-                  hint="Pour la suite d'un long ticket"
-                  style={styles.spaced}
-                />
-              ) : null}
-              <Button
-                label={`${error ? 'Réessayer' : 'Lire le ticket'} (${count} photo${plural})`}
-                icon="text-recognition"
-                onPress={() => void read()}
-                style={styles.spaced}
-              />
-            </>
-          ) : null}
-        </>
-      ) : null}
-
-      <Text style={[text.small, styles.privacy]}>
-        La photo est lue par le service de recettes puis oubliée ; seules les lignes d'articles sont gardées.
-      </Text>
-    </ScrollView>
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <SvgXml
+        xml={`<svg viewBox="0 0 ${width} ${height}"><path fill-rule="evenodd" d="M0 0H${width}V${height}H0Z${hole}" fill="${grounds.night.base}"/></svg>`}
+        width={width}
+        height={height}
+      />
+    </View>
   );
 }
 
 /**
- * The banner of a failed read. A `503` is the reading service itself (the
- * provider down, the quota spent) and no answer at all is the network: in
- * both cases the scanner and the list still work, and the banner says so.
+ * Why a read failed. A `503` is the reading service itself (the provider down,
+ * the quota spent) and no answer at all is the network: in both cases the
+ * scanner and the list still work, and the screen says so.
  */
 function failureMessage(exception: unknown): string {
-  const message = exception instanceof Error ? exception.message : 'Lecture du ticket impossible.';
+  const message = exception instanceof Error ? exception.message : 'Je ne sais pas pourquoi.';
   const serviceDown = exception instanceof ApiError && (503 === exception.status || 0 === exception.status);
 
   return serviceDown ? `${message} ${DEGRADED_HINT}` : message;
 }
 
-/** « 21/10 à 14:05 » — the earlier read, in the phone's time. */
-function formatReadAt(iso: string): string {
-  const date = new Date(iso);
-  const pad = (value: number) => String(value).padStart(2, '0');
+/** « lundi 21 octobre, 14 produits »: the earlier read, in the phone's time. */
+function readAt({ readAt: at, lineCount }: ReceiptDuplicate): string {
+  const day = new Date(at).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
 
-  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)} à ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-/** « Ticket lu : 12 lignes, 9 rangées d'avance, 3 à préciser ». */
-function summary(total: number, ready: number, pending: number): string {
-  const s = (value: number) => (value > 1 ? 's' : '');
-
-  return `Ticket lu : ${total} ligne${s(total)}, ${ready} rangée${s(ready)} d'avance, ${pending} à préciser`;
+  return `le ${day}, ${lineCount} ${lineCount > 1 ? 'produits' : 'produit'}`;
 }
 
 const styles = StyleSheet.create({
-  container: { padding: spacing.xl, flexGrow: 1 },
-  banner: { marginTop: spacing.md },
-  spaced: { marginTop: spacing.md },
+  ink: { color: palette.ink },
+  centered: { alignSelf: 'center' },
+  frame: { alignSelf: 'center', backgroundColor: '#000000' },
 
-  stateCard: { marginTop: spacing.md },
-  stateHint: { textAlign: 'center', marginTop: spacing.sm },
-  stateAction: { marginTop: spacing.md },
+  shutterRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  side: { flex: 1, color: palette.ink },
+  shutter: { width: 84, height: 84, borderRadius: 42, padding: 6, backgroundColor: grounds.coral.base },
+  shutterPressed: { backgroundColor: grounds.coral.shade },
+  waiting: { opacity: 0.4 },
+  shutterRing: { flex: 1, borderRadius: 36, borderWidth: 4, borderColor: palette.white },
 
-  framing: { marginTop: spacing.lg },
-  /** Portrait, like a receipt: more lines per photo than a landscape frame. */
-  camera: {
-    width: '100%',
-    aspectRatio: 3 / 4,
-    borderRadius: radius.lg,
-    overflow: 'hidden',
-    backgroundColor: '#000000',
-  },
-  cameraHint: { ...text.label, textAlign: 'center', marginTop: spacing.md },
-
-  photosLabel: { ...text.label, marginTop: spacing.xl, marginBottom: spacing.sm },
-  thumbnails: { flexDirection: 'row', gap: spacing.md },
-  thumbnail: { width: 96 },
-  thumbnailImage: {
-    width: 96,
-    aspectRatio: 3 / 4,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surfaceSunk,
-  },
-  remove: { minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radius.sm },
-  removePressed: { backgroundColor: colors.surfaceSunk },
-  removeText: { ...text.small, color: thermal.critical.line, fontFamily: font.sansMedium },
-
-  privacy: { textAlign: 'center', marginTop: spacing.lg },
-
-  permission: {
-    flex: 1,
-    alignItems: 'center',
-    padding: spacing.xl,
-    backgroundColor: colors.ground,
-  },
-  permissionIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  permissionTitle: { marginTop: spacing.lg, textAlign: 'center' },
-  permissionText: { marginTop: spacing.sm, textAlign: 'center', maxWidth: 320 },
-  permissionAction: { alignSelf: 'stretch', marginTop: spacing.md },
+  photos: { flexDirection: 'row', gap: space.md },
+  photo: { flex: 1, maxWidth: '50%', padding: space.sm, borderRadius: corner.card, backgroundColor: '#2A534C' },
+  image: { width: '100%', aspectRatio: 3 / 4, borderRadius: corner.field },
 });

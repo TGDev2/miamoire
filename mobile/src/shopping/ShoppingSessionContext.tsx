@@ -194,7 +194,6 @@ interface ShoppingSessionState {
   lines: ShoppingSessionLine[];
   /** Une ligne par produit distinct : un code déjà présent incrémente son compte plutôt que d'en dupliquer une. */
   addScannedLine: (barcode: string, lookup: ShoppingLookup) => void;
-  addManualLine: () => void;
   /**
    * One line per shopping list item — its label, its unit, nothing else: the
    * server resolves the rest from the list line. An item already in the
@@ -391,10 +390,6 @@ export function ShoppingSessionProvider({ children }: { children: React.ReactNod
     });
   }, []);
 
-  const addManualLine = useCallback(() => {
-    setLines((current) => [...current, newLine({ isUnknown: true })]);
-  }, []);
-
   const addListLines = useCallback((items: ShoppingListItem[]) => {
     setLines((current) => {
       const present = new Set(current.map((line) => line.shoppingListItemId));
@@ -503,7 +498,6 @@ export function ShoppingSessionProvider({ children }: { children: React.ReactNod
     () => ({
       lines,
       addScannedLine,
-      addManualLine,
       addListLines,
       updateLine,
       removeLine,
@@ -519,7 +513,6 @@ export function ShoppingSessionProvider({ children }: { children: React.ReactNod
     [
       lines,
       addScannedLine,
-      addManualLine,
       addListLines,
       updateLine,
       removeLine,

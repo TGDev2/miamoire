@@ -10,18 +10,13 @@ import { Button, Choices, Field } from '../../../src/design/controls';
 import { BigTitle, Notice, Screen, SectionTitle, TopBar } from '../../../src/design/layout';
 import { Breakdown, Waiting } from '../../../src/design/states';
 import { palette, type } from '../../../src/design/tokens';
-import { daysUntil, isoDay, whenText } from '../../../src/dinner/tonight';
+import { isoDay } from '../../../src/dinner/tonight';
 import { frenchNumber } from '../../../src/recipes/quantity';
 import { parseQuantity } from '../../../src/recipes/usedFoods';
+import { fullDate, inDays } from '../../../src/stock/dates';
 import { FoodGone } from '../../../src/stock/FoodGone';
 import { nameOf } from '../../../src/stock/stockText';
 import { useStockItem } from '../../../src/stock/useStockItem';
-
-function inDays(count: number): string {
-  const date = new Date();
-  date.setDate(date.getDate() + count);
-  return isoDay(date);
-}
 
 const NEAR = [
   { value: '1', label: 'Demain' },
@@ -72,15 +67,8 @@ export default function CorrectScreen() {
   const { item } = current;
   const written = item.expirationDate?.slice(0, 10) ?? null;
   const chosenDay = null === date ? written : 'day' === date.kind ? date.day : null;
-  const near = NEAR.find(({ value }) => inDays(Number(value)) === chosenDay)?.value;
+  const near = NEAR.find(({ value }) => inDays(Number(value), new Date()) === chosenDay)?.value;
   const further = null !== chosenDay && undefined === near;
-  /** The year only when the month alone could mean two of them. */
-  const longDate = (iso: string) => {
-    const days = daysUntil(iso, new Date());
-    const text = whenText(Math.max(7, days), iso);
-    return days > 300 || days < -300 ? `${text} ${iso.slice(0, 4)}` : text;
-  };
-
   const unit = 'piece' === item.unit ? 'nombre' : item.unitLabel;
   const nowPack = packOf(item);
   const packs: Array<{ value: Pack; label: string }> = [
@@ -128,13 +116,11 @@ export default function CorrectScreen() {
           </BigTitle>
         }
       >
-        {null !== error ? <Notice>{error}</Notice> : null}
-
         <SectionTitle>À manger avant</SectionTitle>
         <Choices
-          options={[...NEAR, { value: OTHER, label: further && null !== chosenDay ? longDate(chosenDay) : 'Autre date' }]}
+          options={[...NEAR, { value: OTHER, label: further && null !== chosenDay ? fullDate(chosenDay, new Date()) : 'Autre date' }]}
           selected={undefined !== near ? [near] : further ? [OTHER] : []}
-          onPress={(value) => (OTHER === value ? setPicking(true) : setDate({ kind: 'day', day: inDays(Number(value)) }))}
+          onPress={(value) => (OTHER === value ? setPicking(true) : setDate({ kind: 'day', day: inDays(Number(value), new Date()) }))}
         />
         <Choices
           options={[
@@ -191,6 +177,7 @@ export default function CorrectScreen() {
           </>
         )}
 
+        {null !== error ? <Notice>{error}</Notice> : null}
         <Button label="Enregistrer" onPress={() => void save()} disabled={!changed} loading={'correct' === busy} />
       </Screen>
     </KeyboardAvoidingView>

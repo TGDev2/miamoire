@@ -80,9 +80,9 @@ export default function RootLayout() {
               <StatusBar style="dark" />
               <Stack
                 // A screen with a title is one not redrawn yet: nothing in it keeps the
-                // buttons of the phone apart from what scrolls. The return has its own footer.
-                screenLayout={({ children, options, route }) =>
-                  false === options.headerShown || 'shopping-review' === route.name ? (
+                // buttons of the phone apart from what scrolls.
+                screenLayout={({ children, options }) =>
+                  false === options.headerShown ? (
                     children
                   ) : (
                     <View style={{ flex: 1 }}>
@@ -102,14 +102,14 @@ export default function RootLayout() {
                 <Stack.Screen name="index" options={{ headerShown: false }} />
                 <Stack.Screen name="setup" options={{ headerShown: false }} />
                 <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-                <Stack.Screen name="add" options={{ title: 'Ajouter au stock' }} />
+                <Stack.Screen name="add" options={{ headerShown: false }} />
                 <Stack.Screen name="review" options={{ headerShown: false }} />
                 <Stack.Screen name="cuts" options={{ headerShown: false }} />
                 <Stack.Screen name="quick-consume" options={{ headerShown: false }} />
                 <Stack.Screen name="meal-plan" options={{ title: 'Mon plan de repas' }} />
                 <Stack.Screen name="meal-plan-entry/[id]" options={{ headerShown: false }} />
-                <Stack.Screen name="shopping-review" options={{ title: 'Retour de courses' }} />
-                <Stack.Screen name="receipt" options={{ title: 'Ticket de caisse' }} />
+                <Stack.Screen name="shopping-review" options={{ headerShown: false }} />
+                <Stack.Screen name="receipt" options={{ headerShown: false }} />
                 <Stack.Screen name="shopping-advisor" options={{ title: 'Avant les courses' }} />
                 <Stack.Screen name="shopping-check" options={{ title: 'Vérifier un produit', headerShown: false }} />
                 <Stack.Screen name="item/[id]/index" options={{ headerShown: false }} />

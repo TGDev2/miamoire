@@ -178,10 +178,13 @@ export function SystemBarStrip({ color }: { color: string }) {
 export function TopBar({
   picto = 'back',
   onPress,
+  onNight = false,
   children,
 }: {
   picto?: Extract<Picto, 'back' | 'close'>;
   onPress: () => void;
+  /** Over a camera: the only dark ground. */
+  onNight?: boolean;
   children?: React.ReactNode;
 }) {
   return (
@@ -193,7 +196,7 @@ export function TopBar({
         accessibilityLabel={'close' === picto ? 'Fermer' : 'Retour'}
         style={({ pressed }) => [styles.topButton, pressed && styles.pressed]}
       >
-        <Pictogram name={picto} size={28} />
+        <Pictogram name={picto} size={28} color={onNight ? palette.white : palette.ink} />
       </Pressable>
       {children}
     </View>

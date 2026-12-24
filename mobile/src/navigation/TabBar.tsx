@@ -35,7 +35,8 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
   const current = state.routes[state.index];
   const lit = litTab(current.name);
 
-  if (keyboardOpen) return null;
+  // The scanner takes the whole phone, and has its own way out.
+  if (keyboardOpen || 'scan' === current.name) return null;
 
   return (
     <View style={[styles.bar, { paddingBottom: insets.bottom + space.sm }]} accessibilityRole="tablist">

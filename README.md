@@ -1670,6 +1670,14 @@ qui attend ; un surgelé ne presse pas. « −1 » retire une pièce quand l'ali
 pas la boîte), sinon un paquet, l'entamé d'abord. La page d'un aliment tient en trois sous-pages :
 corriger ce qui a été mal noté, modifier la fiche, lire son histoire.
 
+**Ranger les courses** : « + » ouvre le scanner, où chaque produit montré à l'assiette entre dans un
+panier gardé sur le téléphone ; rien n'est écrit avant la fin. Un ticket photographié remplit le même
+panier. « Fini » ouvre le tri (`mobile/app/shopping-review.tsx`) : une question au plus par produit
+(`mobile/src/shopping/basketText.ts`), un bouton qui range tout le reste, et ce qui attend encore une
+réponse reste dans le panier. L'ajout à la main (`mobile/app/add.tsx`), lui, écrit tout de suite.
+L'image de la caméra n'est pas découpée en rond : le bord de l'assiette est dessiné par-dessus, car
+Android peint la caméra sur une surface qui ignore les coins arrondis.
+
 Trois règles de message :
 
 - **Une panne se dit une fois**, sur une assiette cassée, avec ce qui reste vrai (« Rien n'est
