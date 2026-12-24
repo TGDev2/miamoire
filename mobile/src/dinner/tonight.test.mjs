@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { datedFoods, daysUntil, dishLine, isoDay, listText, pressing, savedBy, savesTitle, tonight, wasDinner, whenText } from './tonight.ts';
@@ -81,6 +82,14 @@ test('a search nobody asked for fails without breaking the evening', () => {
   const failed = { ...none, state: 'failed', failure: 'Écartées' };
 
   assert.deepEqual(show({ dinner: failed, asked: false }), { kind: 'calm', missed: true });
+});
+
+test('the model is only ever called from a button', () => {
+  const source = readFileSync(new URL('../../app/(tabs)/today.tsx', import.meta.url), 'utf8');
+  const calls = source.split('\n').filter((line) => line.includes('prepare('));
+
+  assert.ok(calls.length > 0, 'nothing calls the search any more');
+  for (const call of calls) assert.match(call, /on(Press|Action)=/, call.trim());
 });
 
 test('a recipe made in the evening was the dinner, the dish of the evening always is', () => {

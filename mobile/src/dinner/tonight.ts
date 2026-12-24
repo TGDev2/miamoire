@@ -116,8 +116,8 @@ export type Tonight =
 
 /**
  * What the table shows tonight. What the household decided comes first (eaten,
- * then planned), then what was prepared for it. A search that started on its own
- * and failed breaks nothing: nobody was waiting for it.
+ * then planned), then what was prepared for it. A search that failed on
+ * another phone breaks nothing: nobody was waiting for it here.
  */
 export function tonight({
   dinner,

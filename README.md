@@ -433,14 +433,14 @@ l'écran qui le porte.
 
 ## Le plat du soir
 
-L'application s'ouvre sur un plat, pas sur une liste de tâches. Un appel au modèle par jour et
-par foyer donne jusqu'à trois recettes : la première est proposée, les autres sont « une autre
+L'application s'ouvre sur le dîner, pas sur une liste de tâches. Un appel au modèle, à la demande,
+donne jusqu'à trois recettes pour le foyer : la première est proposée, les autres sont « une autre
 idée ». Elles sont gardées sur le serveur (table `dinner`, une ligne par foyer) et servies à
 tous les téléphones, sans nouvel appel.
 
-- **Qui la déclenche.** Le premier téléphone qui ouvre « À table » quand un aliment périme sous
-  trois jours. Rien ne presse : aucun appel, « Une idée quand même » le demande. Rien ne tourne
-  la nuit : l'hébergement gratuit met le serveur en veille.
+- **Qui la déclenche.** Une personne, en touchant « Chercher une idée » ou « Une idée quand même ».
+  **Ouvrir l'application n'appelle jamais le modèle** : le quota est petit, et payant dès que la
+  facturation est activée chez le fournisseur. Un test le vérifie (`tonight.test.mjs`).
 - **Un seul appel, même à deux.** `DinnerRepository::claim()` prend la préparation en une seule
   instruction SQL ; l'autre téléphone attend le même résultat. Une préparation abandonnée se
   reprend après trois minutes.

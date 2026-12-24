@@ -48,13 +48,13 @@ interface Table {
 }
 
 /**
- * À table: what do we eat tonight. One dish, already found when one arrives, and
+ * À table: what do we eat tonight. One dish once someone has asked for it, and
  * under it the few things worth a minute.
  */
 export default function TodayScreen() {
   const router = useRouter();
   const { notifyFailure } = useFeedback();
-  const { dinner: known, searching, elapsed, declined, tried, asked, refresh, prepare, decline } = useDinner();
+  const { dinner: known, searching, elapsed, declined, asked, refresh, prepare, decline } = useDinner();
   /** Three dishes asked for on « Mes envies », kept until the application closes. */
   const { suggestion } = useRecipes();
   /** A return scanned and not yet put away waits on the phone. */
@@ -119,17 +119,6 @@ export default function TodayScreen() {
     asked: asked || mute,
     now,
   });
-
-  // The dish is looked for before anyone asks, once a day: the quota of the model
-  // is free but small.
-  const wanted =
-    null !== table && null !== known && !table.partial && 'calm' === view.kind && !view.missed && !declined && !tried && !mute;
-
-  useFocusEffect(
-    useCallback(() => {
-      if (wanted) void prepare({ alone: true });
-    }, [prepare, wanted]),
-  );
 
   if (null === table) {
     if (null === failure) return <Waiting label="Je mets la table" />;
@@ -323,12 +312,12 @@ export default function TodayScreen() {
 
       return (
         <Quiet
-          title={waiting ? "Pas d'idée pour ce soir" : 'Rien ne presse ce soir'}
+          title={view.missed ? "Pas d'idée pour ce soir" : waiting ? 'On mange quoi ce soir ?' : 'Rien ne presse ce soir'}
           line={
             view.missed
               ? "J'ai cherché sans trouver. On réessaie ?"
               : waiting
-                ? "Changez d'avis quand vous voulez."
+                ? 'Je peux chercher un plat avec ce qui presse. Il me faut une petite minute.'
                 : 'Faites-vous plaisir, ou sortez dîner.'
           }
           top={evening}
