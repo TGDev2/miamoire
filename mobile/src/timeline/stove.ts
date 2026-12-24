@@ -11,6 +11,9 @@ import type { Timer } from '../timers/timerRules.ts';
 import { planTimeline, type Timeline, type TimelineStep } from './schedule.ts';
 import { progressFor } from './progress.ts';
 
+/** Not worth sending the cook away: what comes this soon is shown now. */
+const SOON_MS = 5 * 60_000;
+
 type Session = Pick<CookingSession, 'id' | 'stepsDone' | 'stepStartedAt' | 'createdAt'>;
 
 export type Focus =
@@ -19,8 +22,11 @@ export type Focus =
    * alone and is due: the oven to light while one peels, a gesture away.
    */
   | { kind: 'step'; index: number; lead: string; also: number | null }
-  /** Everything left cooks on its own: `cooking` ends first, then comes `next`. */
-  | { kind: 'wait'; cooking: number; next: { index: number; at: number } | null }
+  /**
+   * Everything left cooks on its own: `cooking` ends first, then comes `next`.
+   * `ready` waits for nothing and could be done now, only earlier than planned.
+   */
+  | { kind: 'wait'; cooking: number; next: { index: number; at: number } | null; ready: number | null }
   /** A timer rang and waits for an answer. `index` is what it calls for, if anything. */
   | { kind: 'rung'; timer: Timer; index: number | null }
   | { kind: 'over' };
@@ -71,7 +77,10 @@ export function stove({ read, session, timers, now }: { read: ReadSteps; session
   };
 
   const due = left.find(({ status, lane }) => 'running' === status && 'cook' === lane) ?? planned.find(({ start }) => start <= now);
+  const ready = planned.find(({ index }) => read.steps[index].after.every(isDone));
   if (undefined !== due) return step(due.index);
+
+  if (undefined !== ready && ready.start - now <= SOON_MS) return step(ready.index);
 
   const alone = left.filter(({ status }) => 'running' === status).sort((a, b) => a.end - b.end);
   const cooking = alone.find(({ end }) => end > now);
@@ -80,6 +89,7 @@ export function stove({ read, session, timers, now }: { read: ReadSteps; session
       kind: 'wait',
       cooking: cooking.index,
       next: undefined === planned[0] ? null : { index: planned[0].index, at: planned[0].start },
+      ready: ready?.index ?? null,
     });
   }
 

@@ -39,7 +39,23 @@ test('what cooks alone and is due is offered next to the step at hand', () => {
 
 test('nothing to do yet: the table, and what comes next with its time', () => {
   const state = session({ stepsDone: [WATER, SPINACH], stepStartedAt: { [PASTA]: NOW } });
-  assert.deepEqual(look(state, [timerOn(PASTA, 10)]), { kind: 'wait', cooking: PASTA, next: { index: SERVE, at: NOW + 10 * MIN } });
+  assert.deepEqual(look(state, [timerOn(PASTA, 10)]), { kind: 'wait', cooking: PASTA, next: { index: SERVE, at: NOW + 10 * MIN }, ready: null });
+});
+
+test('what waits for nothing can be done early, never what needs the oven that is still heating', () => {
+  const roast = readSteps({
+    steps: ['Préchauffez le four.', 'Enfournez 30 minutes.', 'Préparez la sauce.', 'Servez.'],
+    stepDetails: [detail(10, 'passive'), detail(30, 'passive', [1]), detail(3, 'active'), detail(1, 'active', [2, 3])],
+  });
+  const heating = { ...timerOn(0, 10), stepIndex: 0 };
+  const focus = look(session({ stepStartedAt: { 0: NOW } }), [heating], NOW, roast);
+  assert.deepEqual([focus.kind, focus.next.index, focus.ready], ['wait', 1, 2]);
+});
+
+test('what comes within minutes is shown at once: nobody lays the table for two of them', () => {
+  const short = readSteps({ steps: recipe.steps, stepDetails: [detail(8, 'passive'), detail(3, 'passive', [1]), detail(1, 'active'), detail(1, 'active', [2, 3])] });
+  const focus = look(session({ stepsDone: [WATER], stepStartedAt: { [PASTA]: NOW } }), [timerOn(PASTA, 3)], NOW, short);
+  assert.deepEqual([focus.kind, focus.index], ['step', SPINACH]);
 });
 
 test('a pause moves the end of the meal away', () => {

@@ -23,7 +23,7 @@ import { corner, grounds, gutter, palette, space, type, type Ground } from '../d
 import * as haptics from '../haptics';
 import { spiceLinesForStep, spiceDoseText } from '../spices/spiceDisplay';
 import { applyTimerDone, clockLabel, fitText, recordStart, TIMELINE_REFRESH_MS } from '../timeline/progress';
-import { ownTimers, stove, withPrerequisites } from '../timeline/stove';
+import { ownTimers, stove, withPrerequisites, type Focus } from '../timeline/stove';
 import { TimerRows } from '../timers/TimerRows';
 import { useTimers } from '../timers/TimerProvider';
 import type { Timer } from '../timers/timerRules';
@@ -69,7 +69,11 @@ export function CookMode({ session: initial, atTable = false }: { session: Cooki
   const steps = read.steps;
   const own = useMemo(() => ownTimers(timers, session), [timers, session]);
   const others = useMemo(() => timers.filter((timer) => timer.sessionId !== session.id), [timers, session.id]);
-  const { focus, timeline, endAt } = useMemo(() => stove({ read, session, timers, now }), [read, session, timers, now]);
+  const { focus: due, timeline, endAt } = useMemo(() => stove({ read, session, timers, now }), [read, session, timers, now]);
+  /** A step asked for before its time: shown like any other, with its own answer. */
+  const [ahead, setAhead] = useState<number | null>(null);
+  const focus: Focus =
+    'wait' === due.kind && null !== ahead && due.ready === ahead ? { kind: 'step', index: ahead, lead: 'Pendant ce temps', also: null } : due;
 
   const commit = useCallback((next: CookingSession) => {
     latest.current = next;
@@ -272,15 +276,8 @@ export function CookMode({ session: initial, atTable = false }: { session: Cooki
           <Button label="C'est vu" onPress={() => void stop(rung.id)} />
         ) : 'wait' === focus.kind ? (
           <Pair>
-            {null !== focus.next ? (
-              <Button
-                label="Je m'avance"
-                kind="quiet"
-                hint="Commencer l'étape suivante sans attendre"
-                onPress={() => {
-                  if (null !== focus.next) commit(recordStart(latest.current, focus.next.index, Date.now()));
-                }}
-              />
+            {null !== focus.ready ? (
+              <Button label="Je m'avance" kind="quiet" hint="Voir l'étape suivante sans attendre" onPress={() => setAhead(focus.ready)} />
             ) : null}
             <Button label="C'est déjà cuit" kind="quiet" onPress={() => finish(focus.cooking)} />
           </Pair>
