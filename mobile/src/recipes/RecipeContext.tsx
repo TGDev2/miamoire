@@ -9,7 +9,7 @@ import React, {
 } from 'react';
 
 import { ApiError, api } from '../api/client';
-import type { ConfirmationResponse, SuggestionResponse } from '../api/types';
+import type { SuggestionResponse } from '../api/types';
 
 /** Ce qu'on demande au générateur — le corps de `api.suggestRecipes`. */
 export type GenerationRequest = Parameters<typeof api.suggestRecipes>[0];
@@ -31,9 +31,6 @@ interface RecipeState {
   setSuggestion: (value: SuggestionResponse | null) => void;
   /** La clé d'idempotence de cette recette, stable tant que la génération l'est. */
   operationKeyFor: (index: number) => string;
-  /** La confirmation déjà appliquée, s'il y en a une. */
-  confirmationFor: (index: number) => ConfirmationResponse | undefined;
-  rememberConfirmation: (index: number, result: ConfirmationResponse) => void;
   /** L'enregistrement de cette proposition, s'il a eu lieu. */
   savedIdFor: (index: number) => string | null;
   rememberSaved: (index: number, id: string | null) => void;
@@ -89,7 +86,6 @@ function newSessionId(): string {
  */
 export function RecipeProvider({ children }: { children: React.ReactNode }) {
   const [suggestion, setSuggestionState] = useState<SuggestionResponse | null>(null);
-  const [confirmations, setConfirmations] = useState<Record<number, ConfirmationResponse>>({});
   const [savedIds, setSavedIds] = useState<Record<number, string>>({});
   const sessionId = useRef<string>(newSessionId());
 
@@ -99,27 +95,17 @@ export function RecipeProvider({ children }: { children: React.ReactNode }) {
   const controller = useRef<AbortController | null>(null);
 
   const setSuggestion = useCallback((value: SuggestionResponse | null) => {
-    // Nouvelle génération : nouvelles clés, et plus aucune confirmation en mémoire.
+    // Nouvelle génération : nouvelles clés.
     sessionId.current = newSessionId();
-    setConfirmations({});
     setSavedIds({});
     setSuggestionState(value);
   }, []);
 
   const operationKeyFor = useCallback((index: number) => `${sessionId.current}-${index}`, []);
 
-  const confirmationFor = useCallback(
-    (index: number) => confirmations[index],
-    [confirmations],
-  );
-
-  const rememberConfirmation = useCallback((index: number, result: ConfirmationResponse) => {
-    setConfirmations((current) => ({ ...current, [index]: result }));
-  }, []);
-
   const savedIdFor = useCallback((index: number) => savedIds[index] ?? null, [savedIds]);
 
-  // Même raison que pour les confirmations : sans cette mémoire, revenir sur la
+  // Sans cette mémoire, revenir sur la
   // recette proposerait de l'enregistrer une seconde fois.
   const rememberSaved = useCallback((index: number, id: string | null) => {
     setSavedIds((current) => {
@@ -190,8 +176,6 @@ export function RecipeProvider({ children }: { children: React.ReactNode }) {
       suggestion,
       setSuggestion,
       operationKeyFor,
-      confirmationFor,
-      rememberConfirmation,
       savedIdFor,
       rememberSaved,
       generation,
@@ -205,8 +189,6 @@ export function RecipeProvider({ children }: { children: React.ReactNode }) {
       suggestion,
       setSuggestion,
       operationKeyFor,
-      confirmationFor,
-      rememberConfirmation,
       savedIdFor,
       rememberSaved,
       generation,

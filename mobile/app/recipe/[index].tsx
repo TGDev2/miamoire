@@ -13,10 +13,8 @@ import { RecipeGone } from '../../src/recipes/RecipeGone';
  * enregistrées. Cet écran n'apporte que la source : quelle recette, et où vit
  * son état.
  *
- * Cet état — confirmation appliquée, enregistrement — est tenu par le contexte
- * et non par un `useState` local : un `useState` se réinitialisait à chaque
- * retour sur la page, et le bouton se réarmait alors qu'une déduction avait
- * déjà eu lieu.
+ * L'enregistrement est tenu par le contexte et non par un `useState` local : revenir
+ * sur la page proposerait sinon de garder la recette une seconde fois.
  */
 export default function RecipeDetailScreen() {
   const router = useRouter();
@@ -24,8 +22,6 @@ export default function RecipeDetailScreen() {
   const {
     suggestion,
     operationKeyFor,
-    confirmationFor,
-    rememberConfirmation,
     savedIdFor,
     rememberSaved,
   } = useRecipes();
@@ -42,8 +38,6 @@ export default function RecipeDetailScreen() {
       recipe={recipe}
       plan={recipe.plan}
       operationKey={operationKeyFor(position)}
-      confirmation={confirmationFor(position)}
-      onConfirmed={(result) => rememberConfirmation(position, result)}
       savedId={savedIdFor(position)}
       onSavedChange={(id) => rememberSaved(position, id)}
       ground={proposalGround(position)}

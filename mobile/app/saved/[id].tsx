@@ -2,7 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ApiError, api } from '../../src/api/client';
-import type { ConfirmationResponse, RecipePlan, SavedRecipe } from '../../src/api/types';
+import type { RecipePlan, SavedRecipe } from '../../src/api/types';
 import { loadFailureText } from '../../src/api/loadFailure';
 import { Breakdown, Waiting } from '../../src/design/states';
 import { RecipeDetailView } from '../../src/recipes/RecipeDetailView';
@@ -25,7 +25,6 @@ export default function SavedRecipeScreen() {
   const [plan, setPlan] = useState<RecipePlan | null>(null);
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [confirmation, setConfirmation] = useState<ConfirmationResponse | undefined>();
   const operationKey = useRef(`saved${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`);
 
   /**
@@ -85,8 +84,6 @@ export default function SavedRecipeScreen() {
       recipe={saved.recipe}
       plan={plan}
       operationKey={operationKey.current}
-      confirmation={confirmation}
-      onConfirmed={setConfirmation}
       savedId={saved.id}
       mealPlanEntryId={mealPlanEntryId}
       ground="green"

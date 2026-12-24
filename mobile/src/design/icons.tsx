@@ -12,6 +12,8 @@ const shapes = {
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   right: '<path d="M9 5l7 7-7 7"/>',
   down: '<path d="M5 9l7 7 7-7"/>',
+  play: '<path d="M8 5.500l11 6.500-11 6.500z" fill="currentColor"/>',
+  pause: '<path d="M8.500 6v12M15.500 6v12"/>',
   pencil: '<path d="M5 19l1-4L16 5l3 3L9 18zM14 7l3 3"/>',
   refresh: '<path d="M20 11a8 8 0 0 0-14.5-3.5L4 9M4 4v5h5M4 13a8 8 0 0 0 14.5 3.5L20 15M20 20v-5h-5"/>',
   sliders: '<path d="M5 7h7M18 7h1M5 17h1M12 17h7"/><circle cx="15" cy="7" r="2.6"/><circle cx="9" cy="17" r="2.6"/>',
@@ -35,7 +37,7 @@ export function Pictogram({
 }) {
   return (
     <SvgXml
-      xml={`<svg viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="${weight}" stroke-linecap="round" stroke-linejoin="round">${shapes[name]}</svg>`}
+      xml={`<svg viewBox="0 0 24 24" fill="none" color="${color}" stroke="${color}" stroke-width="${weight}" stroke-linecap="round" stroke-linejoin="round">${shapes[name]}</svg>`}
       width={size}
       height={size}
     />

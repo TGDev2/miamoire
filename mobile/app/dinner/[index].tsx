@@ -1,7 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useState } from 'react';
 
-import type { ConfirmationResponse } from '../../src/api/types';
 import { groundFor } from '../../src/design/dishes';
 import { useDinner } from '../../src/dinner/DinnerContext';
 import { RecipeDetailView } from '../../src/recipes/RecipeDetailView';
@@ -22,7 +21,6 @@ export default function DinnerRecipeScreen() {
     const place = dinner?.ideas.findIndex((idea) => String(idea.index) === index) ?? -1;
     return null === dinner || null === dinner.id || place < 0 ? null : { id: dinner.id, place, idea: dinner.ideas[place] };
   });
-  const [confirmation, setConfirmation] = useState<ConfirmationResponse | undefined>();
   const [savedId, setSavedId] = useState<string | null>(null);
 
   if (null === opened) {
@@ -36,8 +34,6 @@ export default function DinnerRecipeScreen() {
       recipe={recipe}
       plan={recipe.plan}
       operationKey={`dinner-${opened.id}-${opened.idea.index}`}
-      confirmation={confirmation}
-      onConfirmed={setConfirmation}
       savedId={savedId}
       onSavedChange={setSavedId}
       ground={groundFor(opened.place)}

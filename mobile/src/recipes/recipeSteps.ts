@@ -214,3 +214,8 @@ export function spicesForStep(recipe: Pick<Recipe, 'spices'>, index: number): Re
 
   return spices.filter((spice): spice is RecipeSpice => isRecord(spice) && spice.step === index + 1);
 }
+
+/** The text of a step as it is shown: « 3 » and « cm » stay on the same line. */
+export function stepText(text: string): string {
+  return text.replace(/(\d) (?=(?:°C|cm|mm|g|kg|ml|cl|l|min|minutes?|h|heures?|secondes?)(?![a-zà-ÿ]))/gi, '$1\u00a0');
+}

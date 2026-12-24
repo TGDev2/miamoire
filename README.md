@@ -598,8 +598,20 @@ Les règles :
   l'ordre écrit, les durées sont lues dans les textes, et l'écran le dit en une phrase.
 
 L'heure de début d'une étape est celle que la session de cuisine a notée, jamais recalculée :
-un retard décale la suite, il ne réécrit pas le passé. Le cuisinier ne voit qu'au plus trois
-blocs (« Commencez par » ou « Maintenant », « En fond », « Ensuite ») et l'heure de fin.
+un retard décale la suite, il ne réécrit pas le passé.
+
+En cuisine, l'écran ne montre **qu'une chose à la fois** (`mobile/src/timeline/stove.ts`) :
+
+- l'étape du moment, avec un seul geste à faire : « C'est fait », ou « Lancer 15 min » pour
+  ce qui cuit seul. Le début de la suivante est noté sans rien demander ;
+- à côté, ce qui cuit seul et doit partir maintenant (le four, pendant qu'on épluche) ;
+- quand tout le reste cuit, « Mettez la table », avec ce qui vient ensuite et son heure ;
+- quand un minuteur sonne, il passe devant, avec l'étape qui l'attendait ;
+- après la dernière étape, « À table ! » : les quantités vraiment utilisées, puis les placards
+  sont à jour. La clé de ce geste vit dans la session : le refaire ne retire rien deux fois.
+
+« Tout voir » donne la frise entière et toutes les étapes, à cocher ou décocher. Une session
+de plus de 18 heures est oubliée : le même plat, un autre jour, repart de zéro.
 
 ## Les minuteurs
 

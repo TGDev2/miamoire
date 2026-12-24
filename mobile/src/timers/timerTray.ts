@@ -2,10 +2,11 @@
  * Ce que le bandeau des minuteurs affiche, sans React Native ni horloge.
  *
  * Pur : l'heure est un paramètre. Le bouton d'une étape, la liste ordonnée des
- * minuteurs avec leur reste et leurs gestes, et l'avertissement sur les
+ * minuteurs avec leur reste, et l'avertissement sur les
  * autorisations se décident ici ; les composants n'ont plus qu'à les dessiner.
  */
 
+import { parseDurations } from '../recipes/durations.ts';
 import type { ReadStep } from '../recipes/recipeSteps.ts';
 import { displayedRemainingMs, type Timer, type TimerState } from './timerRules.ts';
 
@@ -18,11 +19,18 @@ export interface TimerButton {
   rangeNote: string | null;
 }
 
-export type TrayActionKind = 'pause' | 'resume' | 'extend' | 'stop';
+/**
+ * The timer worth offering on a step. The model times every gesture, peeling
+ * included: only what cooks alone is timed on its word, the rest on the text.
+ */
+export function stepTimer(step: ReadStep): TimerButton | null {
+  if ('passive' === step.attention || 'structure' !== step.minutesSource) return timerButtonFor(step);
 
-export interface TrayAction {
-  kind: TrayActionKind;
-  label: string;
+  const [written] = parseDurations(step.text);
+  if (undefined === written) return null;
+
+  const [min, max] = [written.minSeconds / 60, written.maxSeconds / 60];
+  return timerButtonFor({ minutes: min, range: min === max ? null : { min, max } });
 }
 
 export interface TrayItem {
@@ -35,7 +43,6 @@ export interface TrayItem {
   recipeName: string;
   /** Le reste, « m:ss » (« h:mm:ss » au-delà d'une heure). */
   remaining: string;
-  actions: TrayAction[];
 }
 
 export interface PermissionStatus {
@@ -80,15 +87,6 @@ export function timerButtonFor(step: Pick<ReadStep, 'minutes' | 'range'>): Timer
   };
 }
 
-const EXTEND: TrayAction = { kind: 'extend', label: '+1 min' };
-const STOP: TrayAction = { kind: 'stop', label: 'Arrêter' };
-
-function actionsFor(state: TimerState): TrayAction[] {
-  if (state === 'running') return [{ kind: 'pause', label: 'Mettre en pause' }, EXTEND, STOP];
-  if (state === 'paused') return [{ kind: 'resume', label: 'Reprendre' }, EXTEND, STOP];
-  return [EXTEND, STOP];
-}
-
 const RANK: Record<TimerState, number> = { done: 0, running: 1, paused: 2 };
 
 /** La clé de tri dans un état : le plus ancien fini, l'échéance la plus proche, le reste le plus court. */
@@ -117,7 +115,6 @@ export function trayItems(timers: Timer[], now: number): TrayItem[] {
       label: timer.label,
       recipeName: timer.recipeName,
       remaining: formatRemaining(displayedRemainingMs(timer, now)),
-      actions: actionsFor(timer.state),
     }));
 }
 

@@ -1,12 +1,11 @@
 /**
  * Démonstration de la frise : charge la recette réaliste du poulet rôti, imprime la frise
  * calculée par planTimeline, puis la même quand une étape active a 10 minutes de retard ;
- * ensuite les blocs que voit le cuisinier dans la vue « Frise » (timelineView), avant et après
- * le retard, et ceux de la même recette sans structure.
+ * ensuite ce que le mode cuisine montre à chaque moment (`stove`), du début à la table.
  *
  * Lancer : `npm run timeline:demo` dans `mobile/` (ou `npm run timeline:demo --prefix mobile`).
  * Si BACKLOG_AUTOPILOT_PROOF_DIR est défini, la sortie y est aussi écrite
- * (frise-avant-apres-retard.txt et frise-blocs-cuisine.txt).
+ * (frise-avant-apres-retard.txt).
  */
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -14,7 +13,9 @@ import { join } from 'node:path';
 
 import { readSteps } from '../src/recipes/recipeSteps.ts';
 import { planTimeline } from '../src/timeline/schedule.ts';
-import { timelineView } from '../src/timeline/timelineView.ts';
+import { applyTimerDone, recordStart } from '../src/timeline/progress.ts';
+import { stove, withPrerequisites } from '../src/timeline/stove.ts';
+import { settleTimers, startTimer } from '../src/timers/timerRules.ts';
 
 const MINUTE = 60_000;
 const DELAY_MINUTES = 10;
@@ -97,64 +98,42 @@ printTimeline(after);
 print(`  Fin repoussée de ${minutes(after.endAt - before.endAt)} minutes (${clock(before.endAt)} → ${clock(after.endAt)}).`);
 
 // ---------------------------------------------------------------------------------------------
-// Ce que voit le cuisinier : les blocs de la vue « Frise » du mode cuisine.
+// Ce que voit le cuisinier (`stove`), quand il fait chaque étape à l'heure et lance chaque cuisson.
 
-function printView(view) {
-  if (view.notice) {
-    print(`  [!] ${view.notice}`);
-    print();
-  }
-  for (const block of view.blocks) {
-    print(`  ┌ ${block.title}`);
-    for (const line of block.lines) {
-      print(`  │ ${line.index + 1}. ${line.text}${line.remaining ? `  (${line.remaining})` : ''}`);
+print();
+print('3. Ce que voit le cuisinier, une chose à la fois :');
+print();
+
+let session = { id: 'demo', stepsDone: [], stepStartedAt: {}, createdAt: START };
+let timers = [];
+let at = START;
+for (let turn = 0; turn < 60; turn++) {
+  const { focus, endAt } = stove({ read, session, timers, now: at });
+  const says = (text) => print(`  ${clock(at).padStart(8)}  ${text}   (à table vers ${clock(endAt)})`);
+  if (focus.kind === 'over') break;
+
+  if (focus.kind === 'rung') {
+    says(`ça sonne : ${short(focus.timer.label)}`);
+    session = applyTimerDone({ ...session, recipe }, focus.timer);
+    timers = timers.filter((timer) => timer !== focus.timer);
+  } else if (focus.kind === 'wait') {
+    says('mettez la table, le reste cuit tout seul');
+    at = Math.min(...timers.map((timer) => timer.endsAt), focus.next?.at ?? Infinity);
+  } else {
+    const step = read.steps[focus.index];
+    says(`${focus.lead.toLowerCase()} : ${focus.index + 1}. ${short(step.text)}`);
+    session = recordStart(session, focus.index, at);
+    if (step.attention === 'passive') {
+      const input = { sessionId: 'demo', stepIndex: focus.index, stepText: step.text, recipeName: recipe.recipeName, durationMs: step.minutes * MINUTE };
+      timers = [...timers, startTimer(input, at)];
+    } else {
+      at += (step.minutes ?? 1) * MINUTE;
+      session = { ...session, stepsDone: withPrerequisites(read, focus.index, session.stepsDone) };
     }
   }
-  if (view.parallel.length > 0) {
-    print(`  Possible pendant la cuisson : ${view.parallel.map((step) => `étape ${step.index + 1}`).join(', ')}`);
-  }
-  print(`  ${view.endLabel}`);
+  timers = settleTimers(timers, at);
 }
-
-const viewAt = (progressValue, at, steps = read) => {
-  print(`  — il est ${clock(at)} —`);
-  printView(timelineView({ steps, progress: progressValue, now: at }));
-  print();
-};
-
-/** Le four lancé à l'heure `ovenAt` : toutes les étapes qui le précèdent sont faites, la cuisson tourne. */
-const cooking = (ovenAt) => {
-  const oven = before.steps.find((step) => step.lane === 'background' && step.end - step.start >= 60 * MINUTE);
-  const value = empty();
-  for (const step of before.steps) {
-    if (step.start < oven.start) value.done[step.index] = true;
-  }
-  value.startedAt[oven.index] = ovenAt;
-  value.timers[oven.index] = { endsAt: ovenAt + (oven.end - oven.start) };
-
-  return value;
-};
-
-print();
-print('3. Ce que voit le cuisinier (vue « Frise » du mode cuisine), à l\'heure :');
-print();
-viewAt(empty(), START);
-const onTimeStart = empty();
-onTimeStart.startedAt[late.index] = late.start;
-viewAt(onTimeStart, START + 5 * MINUTE);
-const oven = before.steps.find((step) => step.lane === 'background' && step.end - step.start >= 60 * MINUTE);
-viewAt(cooking(oven.start), oven.start + 12 * MINUTE);
-
-print(`4. Les mêmes blocs avec ${DELAY_MINUTES} minutes de retard sur l'étape ${late.index + 1} :`);
-print();
-viewAt(progress, now);
-const shift = after.steps.find((step) => step.index === oven.index).start - oven.start;
-viewAt(cooking(oven.start + shift), oven.start + shift + 12 * MINUTE);
-
-const plain = readSteps({ steps: recipe.steps });
-print('5. La même recette sans stepDetails (recette v1) :');
-print();
-viewAt({ done: plain.steps.map(() => false) }, START, plain);
+print(`  ${clock(at).padStart(8)}  à table !`);
 
 const output = `${lines.join('\n')}\n`;
 process.stdout.write(output);
@@ -163,5 +142,4 @@ const proofDir = process.env.BACKLOG_AUTOPILOT_PROOF_DIR;
 if (proofDir) {
   mkdirSync(proofDir, { recursive: true });
   writeFileSync(join(proofDir, 'frise-avant-apres-retard.txt'), output, 'utf8');
-  writeFileSync(join(proofDir, 'frise-blocs-cuisine.txt'), output, 'utf8');
 }

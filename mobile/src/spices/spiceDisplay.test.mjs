@@ -379,3 +379,10 @@ test('a jar is only mentioned when it is missing or nearly empty', async () => {
   assert.equal(warning({ inStock: true, level: 'almost_empty' }), 'Pot presque vide');
   assert.equal(warning({ inStock: false }), "Vous n'en avez pas");
 });
+
+test('a spice at its step reads as a sentence', async () => {
+  const { spiceDoseText } = await spiceDisplay();
+  assert.equal(spiceDoseText({ label: 'Thym', dose: '1 c. à café', technique: 'Frotter', how: '' }), '1 c. à café de thym. Frotter');
+  assert.equal(spiceDoseText({ label: 'Origan', dose: '1 pincée', technique: null, how: '' }), "1 pincée d'origan");
+  assert.equal(spiceDoseText({ label: 'Curry', dose: '', technique: null, how: '' }), 'Curry');
+});

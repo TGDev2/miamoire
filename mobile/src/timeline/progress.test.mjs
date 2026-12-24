@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { applyTimerDone, fitText, progressFor, recordStart } from './timelineView.ts';
+import { applyTimerDone, fitText, progressFor, recordStart } from './progress.ts';
 
 const recipe = {
   recipeName: 'Riz',

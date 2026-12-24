@@ -79,8 +79,8 @@ export function Button({
 export function Pair({ children }: { children: React.ReactNode }) {
   return (
     <View style={styles.pair}>
-      {React.Children.map(children, (child) => (
-        <View style={styles.half}>{child}</View>
+      {React.Children.toArray(children).map((child, position) => (
+        <View key={position} style={styles.half}>{child}</View>
       ))}
     </View>
   );

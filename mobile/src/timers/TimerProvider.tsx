@@ -15,8 +15,9 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { RoundButton } from '../design/controls';
+import { corner, grounds, palette, space, touch, type } from '../design/tokens';
 import * as haptics from '../haptics';
-import { colors, font, radius, spacing, text, thermal } from '../theme';
 import {
   cancelTimerNotification,
   readTimerAlertStatus,
@@ -57,6 +58,8 @@ interface TimersContextValue {
   resume: (id: string) => Promise<void>;
   extend: (id: string) => Promise<void>;
   stop: (id: string) => Promise<void>;
+  /** The dish on the stove screen: its timers ring there, not in a banner over it. */
+  watch: (sessionId: string | null) => void;
 }
 
 const TimersContext = createContext<TimersContextValue | null>(null);
@@ -77,6 +80,7 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [fired, setFired] = useState<FiredAlert | null>(null);
+  const [watched, setWatched] = useState<string | null>(null);
   const known = useRef<Map<string, Timer['state']>>(new Map());
 
   const refreshNotice = useCallback(async () => {
@@ -209,6 +213,11 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
     [show, refreshNotice],
   );
 
+  // Seen on the stove: leaving it must not bring the news a second time.
+  useEffect(() => {
+    if (null !== fired && fired.sessionId === watched) setFired(null);
+  }, [fired, watched]);
+
   const value = useMemo<TimersContextValue>(
     () => ({
       timers,
@@ -219,6 +228,7 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
       resume: (id) => change(id, (timer, now) => resumeTimer(timer, now)),
       extend: (id) => change(id, (timer, now) => extendTimer(timer, ONE_MINUTE, now)),
       stop: (id) => change(id, () => null),
+      watch: setWatched,
     }),
     [timers, notice, problem, start, change],
   );
@@ -243,7 +253,7 @@ function FiredBanner({ alert, onClose }: { alert: FiredAlert | null; onClose: ()
 
   return (
     <View
-      style={[styles.banner, { top: insets.top + spacing.sm }]}
+      style={[styles.banner, { top: insets.top + space.sm }]}
       accessibilityRole="alert"
       accessibilityLiveRegion="assertive"
     >
@@ -253,41 +263,33 @@ function FiredBanner({ alert, onClose }: { alert: FiredAlert | null; onClose: ()
         accessibilityLabel={`Minuteur terminé : ${alert.label}, ${alert.recipeName}. Voir l'étape.`}
         onPress={() => {
           onClose();
-          router.push(`/cooking/${encodeURIComponent(alert.sessionId)}?step=${alert.stepIndex}`);
+          router.navigate(`/cooking/${encodeURIComponent(alert.sessionId)}`);
         }}
       >
-        <Text style={styles.bannerTitle}>Minuteur terminé</Text>
-        <Text style={styles.bannerLabel} numberOfLines={2}>
+        <Text style={[type.section, styles.ink]}>{"C'est cuit"}</Text>
+        <Text style={[type.body, styles.ink]} numberOfLines={2}>
           {alert.label}
         </Text>
-        <Text style={styles.bannerRecipe} numberOfLines={1}>
-          {alert.recipeName}
-        </Text>
       </Pressable>
-      <Pressable style={styles.bannerClose} accessibilityRole="button" accessibilityLabel="Fermer" onPress={onClose}>
-        <Text style={[text.button, styles.bannerCloseText]}>Fermer</Text>
-      </Pressable>
+      <RoundButton picto="close" label="Fermer" size={touch} fill={palette.white} onPress={onClose} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  ink: { color: palette.ink },
   banner: {
     position: 'absolute',
-    left: spacing.lg,
-    right: spacing.lg,
+    left: space.lg,
+    right: space.lg,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: thermal.critical.line,
-    borderRadius: radius.lg,
+    gap: space.md,
+    paddingVertical: space.lg,
+    paddingHorizontal: space.xl,
+    borderRadius: corner.card,
+    backgroundColor: grounds.yellow.base,
     zIndex: 1000,
   },
-  bannerBody: { flex: 1, padding: spacing.lg, gap: 2 },
-  bannerTitle: { fontFamily: font.monoMedium, fontSize: 12, lineHeight: 16, color: thermal.critical.line },
-  bannerLabel: { fontFamily: font.sansSemiBold, fontSize: 19, lineHeight: 25, color: colors.ink },
-  bannerRecipe: { ...text.small },
-  bannerClose: { minHeight: 48, minWidth: 72, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.md },
-  bannerCloseText: { color: colors.ink },
+  bannerBody: { flex: 1, gap: 2 },
 });

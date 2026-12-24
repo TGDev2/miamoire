@@ -154,6 +154,7 @@ export function FoodRow({
   detail,
   action,
   trailing,
+  speech,
   pressing = false,
   onPress,
 }: {
@@ -164,6 +165,8 @@ export function FoodRow({
   action?: string;
   /** Without it, the row shows that it leads somewhere. */
   trailing?: string;
+  /** What the screen reader says instead of the row, when the row is not a sentence. */
+  speech?: string;
   /** The date is close: `trailing` takes the color that says so. */
   pressing?: boolean;
   /** Without it, the row only says something. */
@@ -174,7 +177,7 @@ export function FoodRow({
       onPress={onPress}
       disabled={undefined === onPress}
       accessibilityRole={undefined === onPress ? 'text' : 'button'}
-      accessibilityLabel={[title, detail, trailing, action].filter(Boolean).join(', ')}
+      accessibilityLabel={speech ?? [title, detail, trailing, action].filter(Boolean).join(', ')}
       style={({ pressed }) => [styles.row, undefined === food && styles.plainRow, pressed && styles.pressed]}
     >
       {food ? <FoodDot food={food} /> : null}

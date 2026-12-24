@@ -9,6 +9,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { Recipe } from '../api/types';
+import type { Ground } from '../design/tokens';
+import { isPast } from './cookingProgress.ts';
 
 const KEY = 'cooking.v1';
 
@@ -29,6 +31,20 @@ export interface CookingSession {
   /** Heure réelle de début des étapes commencées, par position. */
   stepStartedAt: Record<string, number>;
   createdAt: number;
+  /** What the end of the meal needs. Missing from a session of an older version. */
+  meal?: CookingMeal;
+  /** When the foods left the cupboards: once, whoever asks again. */
+  eatenAt?: number;
+}
+
+export interface CookingMeal {
+  /** Makes the end of the meal repeatable: the same key takes the foods out once. */
+  operationKey: string;
+  /** Opened from « À table »: it settles the evening for the household. */
+  dinner: boolean;
+  ground: Ground;
+  /** Nothing leaves the cupboards on a recipe whose foods or allergens are in doubt. */
+  blocked: boolean;
 }
 
 /** FNV-1a 32 bits : un identifiant court et stable, sans dépendance. */
@@ -114,12 +130,15 @@ export async function saveSession(session: CookingSession): Promise<void> {
   await AsyncStorage.setItem(KEY, JSON.stringify(Object.fromEntries(kept.map((entry) => [entry.id, entry]))));
 }
 
-/** Rouvre la session de cette recette si elle existe, sinon en crée une. */
-export async function openSession(recipe: Recipe, source: CookingSource, now: number): Promise<CookingSession> {
+/** Rouvre la session de cette recette si elle est du jour, sinon en crée une. */
+export async function openSession(recipe: Recipe, source: CookingSource, now: number, meal: CookingMeal): Promise<CookingSession> {
   const existing = await readSession(sessionIdFor(recipe, source));
-  if (existing) return existing;
+  // The first key stays: a meal whose answer got lost must not be taken out twice.
+  const session =
+    existing && !isPast(existing, now)
+      ? { ...existing, meal: { ...meal, operationKey: existing.meal?.operationKey ?? meal.operationKey } }
+      : { ...newSession(recipe, source, now), meal };
+  await saveSession(session);
 
-  const created = newSession(recipe, source, now);
-  await saveSession(created);
-  return created;
+  return session;
 }

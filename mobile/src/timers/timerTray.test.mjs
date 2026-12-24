@@ -201,6 +201,15 @@ test('timerButtonFor prend la borne basse d’une fourchette et garde la fourche
   );
 });
 
+test('a gesture is timed on its own words only, what cooks alone on the word of the model', async () => {
+  const { stepTimer } = await import('./timerTray.ts');
+  const step = (text, attention, minutes) => ({ text, attention, minutes, minutesSource: 'structure', range: null, after: [], equipment: 'none', ovenTemperature: null });
+
+  assert.equal(stepTimer(step('Coupez les pommes de terre.', 'active', 8)), null);
+  assert.equal(stepTimer(step('Faites revenir 3 à 4 minutes.', 'active', 5)).label, '3 min');
+  assert.equal(stepTimer(step('Laissez reposer.', 'passive', 8)).label, '8 min');
+});
+
 test('timerButtonFor rend null pour une étape sans durée', async () => {
   const { timerButtonFor } = await timerTray();
   const { readSteps } = await recipeSteps();
@@ -286,47 +295,6 @@ test('trayItems donne le reste au format m:ss, et h:mm:ss au-delà d’une heure
     assert.ok(hasString(item, remaining), `« ${label} » devrait afficher ${remaining} : ${JSON.stringify(item)}`);
   }
 });
-
-test('trayItems laisse les actions permises par l’état : pause ou reprise, +1 min, arrêt', async () => {
-  const { trayItems } = await timerTray();
-  const timers = [
-    timer({ label: 'EnCours' }),
-    timer({ label: 'EnPause', state: 'paused', remainingMs: 3 * MINUTE }),
-    timer({ label: 'Termine', state: 'done', endsAt: NOW - MINUTE, firedAt: NOW - MINUTE, remainingMs: 0 }),
-  ];
-  const PAUSE = /pause/i;
-  const RESUME = /reprise|reprendre|resume/i;
-  const EXTEND = /\+\s?1|extend|allong|prolong/i;
-  const STOP = /arr[êe]t|stop/i;
-
-  // Les actions : le seul champ de l'élément qui soit une liste (le contrat ne nomme pas ce champ).
-  const actionsOf = (label) => {
-    const item = trayItems(timers, NOW).find((candidate) => hasString(candidate, label));
-    assert.ok(item, `le minuteur « ${label} » manque au bandeau`);
-    const list = Object.values(item).find(Array.isArray);
-    assert.ok(list, `aucune liste d’actions sur l’élément de « ${label} » : ${JSON.stringify(item)}`);
-    return JSON.stringify(list);
-  };
-
-  const running = actionsOf('EnCours');
-  assert.match(running, PAUSE);
-  assert.doesNotMatch(running, RESUME);
-  assert.match(running, EXTEND);
-  assert.match(running, STOP);
-
-  const paused = actionsOf('EnPause');
-  assert.match(paused, RESUME);
-  assert.match(paused, EXTEND);
-  assert.match(paused, STOP);
-
-  const done = actionsOf('Termine');
-  assert.doesNotMatch(done, PAUSE);
-  assert.doesNotMatch(done, RESUME);
-  assert.match(done, EXTEND);
-  assert.match(done, STOP);
-});
-
-// --- permissionNotice --------------------------------------------------------------------------
 
 test('permissionNotice ne dit rien quand tout est autorisé', async () => {
   const { permissionNotice } = await timerTray();
@@ -532,14 +500,16 @@ test('la route /cooking/[sessionId] rend CookMode, importé depuis src/recipes/C
   assert.match(code(route), /from\s+['"][^'"]*\/src\/recipes\/CookMode['"]/);
 });
 
-test('le mode cuisine garde ses qualités : écran allumé, texte d’au moins 21 px, étape cochée d’un appui', () => {
+test('le mode cuisine garde ses qualités : écran allumé, texte d’au moins 21 px, étape cochée d’un appui', async () => {
   const cookMode = code(source('src/recipes/CookMode.tsx'));
+  const { type } = await import('../design/tokens.ts');
 
   assert.match(cookMode, /\buseKeepAwake\s*\(/, 'CookMode.tsx n’appelle plus useKeepAwake');
-  assert.match(cookMode, /accessibilityRole=["']checkbox["']/, 'les étapes ne sont plus des cases à cocher');
+  assert.match(code(source('src/recipes/CookSteps.tsx')), /accessibilityRole=["']checkbox["']/, 'les étapes ne sont plus des cases à cocher');
 
-  const sizes = [...cookMode.matchAll(/\bfontSize:\s*(\d+)/g)].map((match) => Number(match[1]));
-  assert.ok(Math.max(0, ...sizes) >= 21, `aucun texte d’au moins 21 px dans CookMode.tsx (tailles : ${sizes.join(', ')})`);
+  const [, sizes] = cookMode.match(/function stepType[\s\S]*?\{([\s\S]*?)\n\}/);
+  const used = [...sizes.matchAll(/type\.(\w+)/g)].map(([, name]) => type[name].fontSize);
+  assert.ok(used.length > 0 && Math.min(...used) >= 21, `une étape peut s’écrire en ${Math.min(...used)} px`);
 });
 
 test('le mode cuisine n’est plus une Modal', () => {

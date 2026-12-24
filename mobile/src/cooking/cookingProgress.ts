@@ -28,3 +28,12 @@ export function toggleStep(session: CookingSession, index: number): CookingSessi
 
   return { ...session, stepsDone };
 }
+
+const HOUR_MS = 3_600_000;
+
+/** Longer than any meal: the same dish another day starts with nothing ticked. */
+const SESSION_HOURS = 18;
+
+export function isPast(session: Pick<CookingSession, 'createdAt'>, now: number): boolean {
+  return now - session.createdAt > SESSION_HOURS * HOUR_MS;
+}

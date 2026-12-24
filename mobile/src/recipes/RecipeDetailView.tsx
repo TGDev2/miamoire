@@ -28,12 +28,11 @@ import { datedFoods, inSentence, wasDinner, whenText } from '../dinner/tonight';
 import * as haptics from '../haptics';
 import { confirmationLineText, spiceSection } from '../spices/spiceDisplay';
 import { mealSlotOptions } from '../theme';
-import { useTimers } from '../timers/TimerProvider';
-import { TimerTray } from '../timers/TimerTrayView';
+import { AllTimers } from '../timers/TimerRows';
 import type { CookRoute } from './CookMode';
 import { foodName } from './foodName';
 import { frenchNumber, quantityText } from './quantity';
-import { readSteps } from './recipeSteps';
+import { readSteps, stepText } from './recipeSteps';
 import { utensilsText } from './utensils';
 
 /**
@@ -48,8 +47,6 @@ export function RecipeDetailView({
   recipe,
   plan,
   operationKey,
-  confirmation,
-  onConfirmed,
   savedId,
   onSavedChange,
   mealPlanEntryId,
@@ -67,8 +64,6 @@ export function RecipeDetailView({
   plan: RecipePlan;
   /** Rend la confirmation rejouable : la même clé ne déduit qu'une fois. */
   operationKey: string;
-  confirmation?: ConfirmationResponse;
-  onConfirmed: (result: ConfirmationResponse) => void;
   /** Identifiant de l'enregistrement, `null` si la recette n'est pas conservée. */
   savedId: string | null;
   onSavedChange: (id: string | null) => void;
@@ -95,9 +90,6 @@ export function RecipeDetailView({
 
   /** The reader was told the allergy cannot be ruled out, and chose to look anyway. */
   const [riskRead, setRiskRead] = useState(false);
-  /** The question before anything leaves the cupboards. */
-  const [confirming, setConfirming] = useState<ConsumptionLine[] | null>(null);
-
   const [planningOpen, setPlanningOpen] = useState(false);
   const [planDate, setPlanDate] = useState<string | null>(null);
   const [planSlot, setPlanSlot] = useState<MealSlot | null>(null);
@@ -114,7 +106,6 @@ export function RecipeDetailView({
   const spiceLines = useMemo(() => spiceSection(recipe, plan), [recipe, plan]);
   const cookingOrigin = useRef({ savedId, mealPlanEntryId });
   const [openingCook, setOpeningCook] = useState(false);
-  const { timers } = useTimers();
 
   /**
    * L'apprentissage par la recette.
@@ -208,89 +199,10 @@ export function RecipeDetailView({
     }
   }
 
-  /**
-   * Les quantités réellement utilisées, saisies par l'utilisateur.
-   *
-   * La recette dit 250 g de crème ; on en a mis 180, ou 300. Déduire la valeur
-   * proposée ferait mentir le stock à chaque repas, et c'est le stock qui pilote
-   * ensuite les alertes et les propositions suivantes.
-   */
-  const [amounts, setAmounts] = useState<Record<string, string>>(() =>
-    Object.fromEntries(
-      recipe.stockConsumptionProposal.map((line) => [line.key, frenchNumber(line.quantity)]),
-    ),
-  );
-
-  const confirmed = confirmation !== undefined;
   // Ces trois états ne se lisent jamais comme sûrs : mieux vaut ne pas confirmer
   // que de laisser croire qu'une composition inconnue ou un aliment introuvable
   // ne change rien.
   const blocked = ['incompatible', 'safety_unknown', 'needs_reassociation'].includes(plan.status);
-
-  /** Les lignes telles qu'elles seront envoyées : une quantité à zéro n'en est plus une. */
-  function editedLines(): ConsumptionLine[] {
-    return recipe.stockConsumptionProposal
-      .map((line) => ({ ...line, quantity: parseQuantity(amounts[line.key]) }))
-      .filter((line): line is ConsumptionLine => line.quantity !== null && line.quantity > 0);
-  }
-
-  function resetAmounts() {
-    setAmounts(
-      Object.fromEntries(
-        recipe.stockConsumptionProposal.map((line) => [line.key, frenchNumber(line.quantity)]),
-      ),
-    );
-  }
-
-  /**
-   * Rien n'est retiré du stock tant que l'utilisateur n'a pas validé cet écran :
-   * l'IA propose, l'utilisateur décide — et corrige les quantités.
-   */
-  function askConfirmation() {
-    const lines = editedLines();
-
-    if (lines.length === 0) {
-      setError('Indiquez au moins une quantité à retirer, ou laissez cette recette telle quelle.');
-      return;
-    }
-
-    const invalid = recipe.stockConsumptionProposal.find(
-      (line) => parseQuantity(amounts[line.key]) === null,
-    );
-
-    if (invalid) {
-      setError(`Quantité illisible pour « ${foodName(invalid.label)} ».`);
-      return;
-    }
-
-    setConfirming(lines);
-  }
-
-  async function applyConsumption(lines: ConsumptionLine[]) {
-    setError(null);
-    setBusy(true);
-    try {
-      // La même clé à chaque tentative : réessayer après une réponse perdue ne
-      // déduit rien de plus, le serveur reconnaît le geste et rejoue sa réponse.
-      const result = await api.confirmRecipe(
-        operationKey,
-        recipe.recipeName,
-        lines,
-        savedId !== null ? { savedId } : { recipe },
-        mealPlanEntryId,
-        wasDinner(dinner, new Date()),
-      );
-      onConfirmed(result);
-      setConfirming(null);
-
-      notify(result.replayed ? "C'était déjà noté" : 'Vos placards sont à jour');
-    } catch (exception) {
-      setConfirming(null);
-      setError(loadFailureText(exception));
-    } finally {
-      setBusy(false);
-    }
-  }
 
   /** Tout ou rien : pas de sélection ligne par ligne, un retrait se fait depuis l'écran liste. */
   async function addMissingToList() {
@@ -359,13 +271,18 @@ export function RecipeDetailView({
   }
 
   /** Crée la session de cuisine de cette recette, ou reprend celle qui existe, puis y va. */
-  async function startCooking() {
+  async function openStove(place = '') {
     haptics.tap();
     setOpeningCook(true);
     setError(null);
     try {
-      const session = await openSession(recipe, cookingSourceFor(cookingOrigin.current), Date.now());
-      const route: CookRoute = `/cooking/${encodeURIComponent(session.id)}`;
+      const session = await openSession(recipe, cookingSourceFor(cookingOrigin.current), Date.now(), {
+        operationKey,
+        dinner,
+        ground,
+        blocked,
+      });
+      const route: CookRoute = `/cooking/${encodeURIComponent(session.id)}${place}`;
       router.push(route);
     } catch {
       setError("Impossible d'ouvrir le mode cuisine : la session n'a pas pu être enregistrée sur le téléphone.");
@@ -412,7 +329,7 @@ export function RecipeDetailView({
   useEffect(() => {
     if (!start || started.current || forbidden || risky || 0 === steps.length) return;
     started.current = true;
-    void startCooking();
+    void openStove();
   });
 
   const dates = useMemo(() => new Map(datedFoods(stock, new Date()).map((food) => [food.key, food])), [stock]);
@@ -467,7 +384,7 @@ export function RecipeDetailView({
     <Button
       label="On fait ça"
       loading={openingCook}
-      onPress={() => void startCooking()}
+      onPress={() => void openStove()}
       hint="Passer en mode cuisine : une étape à la fois, écran allumé"
     />
   ) : null;
@@ -490,7 +407,7 @@ export function RecipeDetailView({
         }
       >
         {/* Les minuteurs qui tournent restent à portée de vue, d'une recette à l'autre. */}
-        {timers.length > 0 ? <TimerTray /> : null}
+        <AllTimers />
         {null !== error ? <Notice>{error}</Notice> : null}
         {blocked ? <Notice>{plan.reason ?? 'Vérifiez les aliments de cette recette avant de cuisiner.'}</Notice> : null}
 
@@ -616,72 +533,16 @@ export function RecipeDetailView({
             <View style={styles.stepNumber}>
               <Text style={[type.label, styles.stepNumberText]}>{position + 1}</Text>
             </View>
-            <Text style={[type.body, styles.ink, styles.stepText]}>{step.text}</Text>
+            <Text style={[type.body, styles.ink, styles.stepText]}>{stepText(step.text)}</Text>
           </View>
         ))}
         {cook}
         <TextLink label={sendingOut ? 'Envoi…' : 'Faire modifier par un autre assistant'} onPress={() => void (sendingOut || sendOutForChanges())} />
 
-        <SectionTitle>Une fois à table</SectionTitle>
-        {recipe.stockConsumptionProposal.length === 0 ? (
-          // Not "consumes nothing": an imported recipe may use stock foods whose
-          // deduction could not be tied to a lot, and was dropped on import.
-          <Text style={[type.body, styles.ink]}>Rien à retirer tout seul de vos placards pour cette recette.</Text>
-        ) : (
-          <>
-            <Text style={[type.body, styles.ink]}>
-              {confirmed
-                ? "C'est noté, vos placards sont à jour :"
-                : 'Dites-moi ce que vous avez vraiment utilisé. À zéro, je ne retire rien.'}
-            </Text>
-
-            {confirmed && undefined !== confirmation
-              ? confirmation.lines.map((line, position) => (
-                  <Text key={`done-${position}`} style={[type.label, styles.ink]}>
-                    {confirmationLineText(line)}
-                  </Text>
-                ))
-              : recipe.stockConsumptionProposal.map((line) => (
-                  <View key={`prop-${line.key}`} style={styles.amountRow}>
-                    <Text style={[type.row, styles.ink, styles.flex]}>{foodName(line.label)}</Text>
-                    <TextInput
-                      value={amounts[line.key] ?? ''}
-                      onChangeText={(value) => setAmounts((current) => ({ ...current, [line.key]: value }))}
-                      keyboardType="decimal-pad"
-                      selectTextOnFocus
-                      accessibilityLabel={`Quantité utilisée, ${foodName(line.label)}`}
-                      style={styles.amount}
-                    />
-                    <Text style={[type.label, styles.muted, styles.unit]}>{'piece' === line.unit ? '' : line.unit}</Text>
-                  </View>
-                ))}
-
-            {confirmation?.lines.some((line) => line.quantityWasEstimated) ? (
-              <Notice>{"Une des quantités était estimée, pas mesurée. Vérifiez ce qu'il reste après le repas."}</Notice>
-            ) : null}
-
-            {confirmed ? (
-              <Button label="Voir mes placards" kind="quiet" onPress={() => router.navigate('/(tabs)')} />
-            ) : (
-              <>
-                <Button label="Retirer de mes placards" kind="quiet" onPress={askConfirmation} loading={busy} disabled={blocked} />
-                <TextLink label="Revenir aux quantités de la recette" onPress={resetAmounts} />
-              </>
-            )}
-          </>
-        )}
+        {!blocked && recipe.stockConsumptionProposal.length > 0 ? (
+          <TextLink label="C'est déjà mangé" onPress={() => void (openingCook || openStove('?end=1'))} />
+        ) : null}
       </Screen>
-
-      <Dialog visible={null !== confirming} title="Retirer de vos placards ?" onDismiss={() => setConfirming(null)}>
-        <Text style={[type.body, styles.ink]}>
-          {(confirming ?? []).map((line) => `${foodName(line.label)} : ${quantityText(line.quantity, line.unit)}`).join('\n')}
-        </Text>
-        <Text style={[type.small, styles.muted]}>
-          {"Ce qui périme en premier part en premier, et les paquets entamés avant les autres. Si vos placards ont changé entre-temps, rien n'est retiré."}
-        </Text>
-        <Button label="Retirer" onPress={() => void applyConsumption(confirming ?? [])} loading={busy} />
-        <Button label="Pas maintenant" kind="quiet" onPress={() => setConfirming(null)} />
-      </Dialog>
 
       <Dialog visible={planningOpen} title="Prévoir ce plat" onDismiss={() => setPlanningOpen(false)}>
         <Text style={[type.label, styles.ink]}>Quel jour ?</Text>
@@ -717,17 +578,6 @@ export function RecipeDetailView({
   );
 }
 
-/** « 1,5 » comme « 1.5 ». Vide vaut zéro ; illisible vaut `null`, et se signale. */
-function parseQuantity(raw: string | undefined): number | null {
-  const text = (raw ?? '').trim();
-
-  if (text === '') return 0;
-
-  const value = Number(text.replace(',', '.'));
-
-  return Number.isFinite(value) && value >= 0 ? Math.round(value * 1000) / 1000 : null;
-}
-
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   ink: { color: palette.ink },
@@ -747,17 +597,4 @@ const styles = StyleSheet.create({
   stepNumberText: { color: palette.white },
   stepText: { flex: 1, paddingTop: 4 },
 
-  amountRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  amount: {
-    width: 104,
-    minHeight: touch + 4,
-    paddingHorizontal: 12,
-    borderRadius: corner.field,
-    backgroundColor: palette.mist,
-    color: palette.ink,
-    fontFamily: face.semiBold,
-    fontSize: 20,
-    textAlign: 'right',
-  },
-  unit: { width: 58 },
 });

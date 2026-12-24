@@ -147,9 +147,12 @@ export function spiceLinesForStep(recipe: Pick<Recipe, 'spices'>, index: number)
   return spicesForStep(recipe, index).map(stepLine);
 }
 
-/** « Cumin · ½ c. à café · Faire chauffer dans la matière grasse » : la ligne d'une épice à son étape. */
-export function spiceStepText(line: SpiceStepLine): string {
-  return [line.label, line.dose, line.technique].filter((part) => part !== null && part !== '').join(' · ');
+/** « ½ c. à café de cumin. Faire chauffer dans la matière grasse »: a spice at its step. */
+export function spiceDoseText(line: SpiceStepLine): string {
+  const name = line.label.slice(1) === line.label.slice(1).toLowerCase() ? line.label.toLowerCase() : line.label;
+  const link = /^[aeiouyhàâéèêîôû]/i.test(name) ? "d'" : 'de ';
+
+  return [line.dose ? `${line.dose} ${link}${name}` : line.label, line.technique].filter(Boolean).join('. ');
 }
 
 export interface SpiceSectionLine extends SpiceStepLine {

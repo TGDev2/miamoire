@@ -19,6 +19,8 @@ export const palette = {
   /** Quiet fills: secondary buttons, fields, the well of a plate. */
   mist: '#EAF1EE',
   mistPressed: '#DCE7E2',
+  /** On hold: a timer that waits, a step still far. */
+  rest: '#8FA59B',
   /** What calls for attention: a loss, a refusal, a question left open. */
   alert: '#A32F18',
   alertPressed: '#8A2814',

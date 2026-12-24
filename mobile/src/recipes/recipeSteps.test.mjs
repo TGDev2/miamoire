@@ -441,3 +441,9 @@ test('tsconfig.json autorise l\'import d\'une extension .ts', () => {
 
   assert.equal(tsconfig.compilerOptions.allowImportingTsExtensions, true);
 });
+
+test('a number and its unit stay together on the screen', async () => {
+  const { stepText } = await recipeSteps();
+  assert.equal(stepText('Coupez en dés de 3 cm, 20 minutes à 200 °C.'), 'Coupez en dés de 3\u00a0cm, 20\u00a0minutes à 200\u00a0°C.');
+  assert.equal(stepText('Ajoutez 2 grosses cuillères.'), 'Ajoutez 2 grosses cuillères.');
+});
