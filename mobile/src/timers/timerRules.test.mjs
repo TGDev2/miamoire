@@ -154,6 +154,11 @@ const expoNotifications = {
   AndroidNotificationVisibility: { UNKNOWN: 0, PUBLIC: 1, PRIVATE: 2, SECRET: 3 },
   AndroidNotificationPriority: { MIN: 'min', LOW: 'low', DEFAULT: 'default', HIGH: 'high', MAX: 'max' },
   PermissionStatus: { GRANTED: 'granted', UNDETERMINED: 'undetermined', DENIED: 'denied' },
+  AndroidAudioUsage: { ALARM: 4, NOTIFICATION: 5 },
+  AndroidAudioContentType: { SONIFICATION: 4 },
+  async deleteNotificationChannelAsync(id) {
+    notifications.channels = notifications.channels.filter((channel) => channel.id !== id);
+  },
   DEFAULT_ACTION_IDENTIFIER: 'expo.modules.notifications.actions.DEFAULT',
   setNotificationHandler: () => {},
   async setNotificationChannelAsync(id, channel) {
@@ -609,7 +614,7 @@ test('timerNotificationRequest active le son et porte kind, timerId, sessionId e
   assert.equal(content.data.step, 3);
 });
 
-test('timerNotificationRequest programme un déclencheur de type date à endsAt sur le canal timer', async () => {
+test('timerNotificationRequest programme un déclencheur de type date à endsAt sur le canal des minuteurs', async () => {
   const rules = await timerRules();
   const timerNotificationRequest = await notificationRequestFn();
   const timer = start(rules);
@@ -618,7 +623,17 @@ test('timerNotificationRequest programme un déclencheur de type date à endsAt 
 
   assert.equal(trigger.type, 'date');
   assert.equal(new Date(trigger.date).getTime(), timer.endsAt);
-  assert.equal(trigger.channelId, 'timer');
+  assert.equal(trigger.channelId, 'kitchen-timer');
+});
+
+test('le canal des minuteurs sonne comme une alarme, et remplace celui qui se taisait en vibreur', async () => {
+  const { ensureTimerChannel } = await timerNotifications();
+  notifications.channels = [{ id: 'timer' }];
+
+  await ensureTimerChannel();
+
+  assert.deepEqual(notifications.channels.map(({ id }) => id), ['kitchen-timer']);
+  assert.equal(notifications.channels[0].audioAttributes.usage, 4);
 });
 
 test('les fonctions d’annulation des minuteurs ne visent que des identifiants timer:', async () => {

@@ -625,8 +625,9 @@ Android et non par l'application :
 
 - l'identifiant de chaque notification commence par le préfixe `timer:`, et toute annulation
   vise un identifiant qui commence ainsi : elle ne touche jamais aux alertes de péremption ;
-- les notifications ont leur propre canal Android, le canal `timer`, à importance maximale,
-  avec vibration, visible téléphone verrouillé ;
+- les notifications ont leur propre canal Android, le canal `kitchen-timer`, à importance
+  maximale, avec vibration, visible téléphone verrouillé. Il est déclaré comme une **alarme** :
+  il sonne au volume des alarmes, même quand le téléphone est en vibreur ;
 - pour sonner **à l'heure exacte**, Android doit autoriser les alarmes exactes.
   `mobile/app.json` déclare `android.permission.USE_EXACT_ALARM` (accordée à l'installation,
   non retirable à partir d'Android 13) et `android.permission.SCHEDULE_EXACT_ALARM` (Android 12

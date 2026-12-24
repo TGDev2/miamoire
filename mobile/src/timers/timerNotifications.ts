@@ -1,7 +1,7 @@
 /**
  * Les notifications des minuteurs : programmées sur le téléphone, à l'échéance.
  *
- * Elles ont leur canal (`timer`), leur préfixe d'identifiant (`timer:`) et ne
+ * Elles ont leur canal (`kitchen-timer`), leur préfixe d'identifiant (`timer:`) et ne
  * touchent jamais aux notifications d'une autre partie de l'application :
  * chaque annulation vise un identifiant qui commence par `timer:`.
  *
@@ -16,7 +16,10 @@ import { Platform } from 'react-native';
 
 import { timersToReschedule, type Timer } from './timerRules';
 
-export const TIMER_CHANNEL_ID = 'timer';
+export const TIMER_CHANNEL_ID = 'kitchen-timer';
+
+/** Le canal d'avant : il suivait la sonnerie du téléphone, donc ne sonnait pas en mode vibreur. */
+const FORMER_CHANNEL_ID = 'timer';
 
 export const TIMER_PREFIX = 'timer:';
 
@@ -73,6 +76,9 @@ export function timerNotificationRequest(timer: Timer): Notifications.Notificati
  * Pas de clé `sound` : expo-notifications prend sa valeur pour un nom de fichier
  * (« default » n'en est pas un) ; absente, le canal reçoit le son de notification
  * par défaut du téléphone.
+ *
+ * L'usage est celui d'une alarme, comme le minuteur de l'horloge : un téléphone
+ * laissé en vibreur sur le plan de travail sonne quand même.
  */
 export async function ensureTimerChannel(): Promise<void> {
   if (Platform.OS !== 'android') return;
@@ -84,7 +90,12 @@ export async function ensureTimerChannel(): Promise<void> {
     enableVibrate: true,
     vibrationPattern: VIBRATION_PATTERN,
     lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+    audioAttributes: {
+      usage: Notifications.AndroidAudioUsage.ALARM,
+      contentType: Notifications.AndroidAudioContentType.SONIFICATION,
+    },
   });
+  await Notifications.deleteNotificationChannelAsync(FORMER_CHANNEL_ID);
 }
 
 export async function readTimerAlertStatus(): Promise<TimerAlertStatus> {
