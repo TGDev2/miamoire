@@ -9,6 +9,7 @@ use App\Enum\StorageLocation;
 use App\Service\Food\FoodTermMatcher;
 use App\Service\Freshness\ShelfLifeEstimator;
 use App\Service\TextNormalizer;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -221,5 +222,41 @@ class ShelfLifeEstimatorTest extends TestCase
         self::assertNotNull($estimate);
         self::assertSame(3, $estimate->days);
         self::assertSame('trait', $estimate->source);
+    }
+
+    /** Thirty days, the default of the pantry, put them first among what is to be eaten. */
+    #[DataProvider('condiments')]
+    public function testCondimentsKeepForMonthsInThePantry(string $name, int $days): void
+    {
+        self::assertSame($days, $this->estimator->estimate($name, null, [], StorageLocation::Pantry)->days);
+    }
+
+    /** @return iterable<string, array{string, int}> */
+    public static function condiments(): iterable
+    {
+        yield 'brand first' => ['Maille Vinaigre Balsamique de Modène 500ml', 730];
+        yield 'made of a fruit' => ['Vinaigre de pomme', 730];
+        yield 'made of wine' => ['Vinaigre de vin rouge', 730];
+        yield 'mustard' => ['Moutarde de Dijon', 365];
+        yield 'cooking wine' => ['Vin blanc cuisine', 365];
+    }
+
+    /** A dish seasoned with vinegar or wine spoils like the dish. */
+    #[DataProvider('seasonedDishes')]
+    public function testASeasonedDishNeverKeepsLikeItsCondiment(string $name, StorageLocation $location, int $longest): void
+    {
+        self::assertLessThanOrEqual($longest, $this->estimator->estimate($name, null, [], $location)->days);
+    }
+
+    /** @return iterable<string, array{string, StorageLocation, int}> */
+    public static function seasonedDishes(): iterable
+    {
+        yield 'chicken' => ['Poulet au vinaigre', StorageLocation::Fridge, 2];
+        yield 'pork' => ['Porc à la moutarde', StorageLocation::Fridge, 3];
+        yield 'unknown meat' => ['Lapin à la moutarde', StorageLocation::Fridge, 5];
+        yield 'rillettes' => ['Rillettes au vin blanc', StorageLocation::Pantry, 30];
+        yield 'sauce' => ['Sauce vin rouge', StorageLocation::Pantry, 30];
+        yield 'beetroot' => ['Betteraves vinaigre', StorageLocation::Pantry, 14];
+        yield 'opened in the fridge' => ['Vin blanc', StorageLocation::Fridge, 5];
     }
 }

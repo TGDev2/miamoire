@@ -137,6 +137,10 @@ placard 30. Deux garde-fous :
 - elle est **volontairement courte**. Se tromper court fait vérifier un aliment encore
   bon ; se tromper long fait manger un aliment qui ne l'est plus.
 
+Vinaigre, moutarde et vin attendent des mois au placard, même ouverts : ils ont leur propre
+durée, sans quoi les 30 jours par défaut les plaçaient en tête de ce qui est à manger. Elle ne
+vaut que si le produit **est** ce condiment : un « poulet au vinaigre » garde la durée du poulet.
+
 Le rangement prime sur l'aliment : au congélateur, un légume se garde des mois, quel
 que soit le légume. `GET /products/shelf-life` prévisualise l'estimation **avec sa
 justification** — une estimation qu'on ne peut pas discuter finirait par n'être crue
