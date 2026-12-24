@@ -201,7 +201,7 @@ export function Field({
   onGround = false,
   style,
   ...input
-}: TextInputProps & { label: string; hint?: string; onGround?: boolean }) {
+}: TextInputProps & { label: string; hint?: string; onGround?: boolean; ref?: React.Ref<TextInput> }) {
   return (
     <View style={styles.field}>
       <Text style={[type.label, styles.ink]}>{label}</Text>

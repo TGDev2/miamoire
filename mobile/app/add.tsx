@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
-import { BackHandler, KeyboardAvoidingView, Platform, StyleSheet, Text } from 'react-native';
+import { BackHandler, StyleSheet, Text } from 'react-native';
 
 import { ApiError, api, generateOperationKey } from '../src/api/client';
 import { loadFailureText } from '../src/api/loadFailure';
@@ -284,37 +284,35 @@ export default function AddScreen() {
 
   if (detailed) {
     return (
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.select({ ios: 'padding', default: undefined })}>
-        <Screen
-          key="details"
-          ground="yellow"
-          top={<TopBar onPress={() => setDetailed(false)} />}
-          zone={
-            <BigTitle ground="yellow" small>
-              {'' === typed ? 'Plus de détails' : `${foodName(typed)}, en détail`}
-            </BigTitle>
-          }
-        >
-          {product ? null : <Field label="Marque" value={brand} onChangeText={setBrand} placeholder="Facultatif" />}
-          <SectionTitle>{"C'est"}</SectionTitle>
-          <Choices
-            options={[
-              { value: 'fresh', label: 'Un produit frais' },
-              { value: 'packaged', label: 'Un produit emballé' },
-            ]}
-            selected={[nature]}
-            onPress={(value) => setNatureOverride(value as FoodNature)}
-          />
-          <SectionTitle>Il est</SectionTitle>
-          <Choices
-            options={reference?.productTraits ?? []}
-            selected={traits}
-            onPress={(value) => setTraits((current) => (current.includes(value) ? current.filter((trait) => trait !== value) : [...current, value]))}
-          />
-          <Field label="Une note" value={note} onChangeText={setNote} placeholder="Reste du repas de dimanche" />
-          <Button label="C'est bon" onPress={() => setDetailed(false)} />
-        </Screen>
-      </KeyboardAvoidingView>
+      <Screen
+        key="details"
+        ground="yellow"
+        top={<TopBar onPress={() => setDetailed(false)} />}
+        zone={
+          <BigTitle ground="yellow" small>
+            {'' === typed ? 'Plus de détails' : `${foodName(typed)}, en détail`}
+          </BigTitle>
+        }
+      >
+        {product ? null : <Field label="Marque" value={brand} onChangeText={setBrand} placeholder="Facultatif" />}
+        <SectionTitle>{"C'est"}</SectionTitle>
+        <Choices
+          options={[
+            { value: 'fresh', label: 'Un produit frais' },
+            { value: 'packaged', label: 'Un produit emballé' },
+          ]}
+          selected={[nature]}
+          onPress={(value) => setNatureOverride(value as FoodNature)}
+        />
+        <SectionTitle>Il est</SectionTitle>
+        <Choices
+          options={reference?.productTraits ?? []}
+          selected={traits}
+          onPress={(value) => setTraits((current) => (current.includes(value) ? current.filter((trait) => trait !== value) : [...current, value]))}
+        />
+        <Field label="Une note" value={note} onChangeText={setNote} placeholder="Reste du repas de dimanche" />
+        <Button label="C'est bon" onPress={() => setDetailed(false)} />
+      </Screen>
     );
   }
 
@@ -322,129 +320,126 @@ export default function AddScreen() {
   const details = [brand.trim(), ...chosenTraits, note.trim()].filter(Boolean).join(', ');
 
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.select({ ios: 'padding', default: undefined })}>
-      <Screen
-        ground="yellow"
-        top={<TopBar picto="close" onPress={close} />}
-        zone={
-          product ? (
-            <>
-              <BigTitle ground="yellow" small>
-                {foodName(product.name)}
-              </BigTitle>
-              {product.brand ? <Lead ground="yellow">{product.brand}</Lead> : null}
-            </>
-          ) : (
-            <>
-              <BigTitle ground="yellow" small>
-                {"Qu'est-ce\nque c'est ?"}
-              </BigTitle>
-              <Field label="Son nom" value={name} onChangeText={setName} placeholder="Courgettes, riz, reste de gratin…" autoFocus onGround />
-              {unknownCode ? <Lead ground="yellow">Ce code-barres, je ne le connais pas encore.</Lead> : null}
-            </>
-          )
-        }
-      >
-        {spice ? (
+    <Screen
+      ground="yellow"
+      top={<TopBar picto="close" onPress={close} />}
+      zone={
+        product ? (
           <>
-            <SectionTitle>Une épice ! Où en est le pot ?</SectionTitle>
-            <SpiceLevels value={spiceLevel} onChange={setSpiceLevel} />
-            <Text style={[type.small, styles.muted]}>Pas besoin de la peser.</Text>
+            <BigTitle ground="yellow" small>
+              {foodName(product.name)}
+            </BigTitle>
+            {product.brand ? <Lead ground="yellow">{product.brand}</Lead> : null}
           </>
         ) : (
           <>
-            <SectionTitle>Combien ?</SectionTitle>
-            {split || weighed ? null : (
-              <Counter
-                value={count}
-                unit={things}
-                onChange={(value) => setBatches((current) => [{ ...current[0], numberOfPackages: String(value) }])}
-              />
-            )}
-            {counted ? null : (
-              <Field
-                label={fresh ? `En ${unitLabel}` : `Dans chaque paquet, en ${unitLabel}`}
-                value={quantity}
-                onChangeText={setQuantity}
-                keyboardType="decimal-pad"
-              />
-            )}
-            <Choices options={(reference?.units ?? []).map(countedAs)} selected={[unit]} onPress={(value) => chooseUnit(value as Unit)} />
-            {null !== each && !counted && count > 1 ? (
-              <Text style={[type.body, styles.ink]}>{`${frenchNumber(Math.round(each * count * 100) / 100)} ${unitLabel} en tout.`}</Text>
-            ) : null}
+            <BigTitle ground="yellow" small>
+              {"Qu'est-ce\nque c'est ?"}
+            </BigTitle>
+            <Field label="Son nom" value={name} onChangeText={setName} placeholder="Courgettes, riz, reste de gratin…" autoFocus onGround />
+            {unknownCode ? <Lead ground="yellow">Ce code-barres, je ne le connais pas encore.</Lead> : null}
           </>
-        )}
+        )
+      }
+    >
+      {spice ? (
+        <>
+          <SectionTitle>Une épice ! Où en est le pot ?</SectionTitle>
+          <SpiceLevels value={spiceLevel} onChange={setSpiceLevel} />
+          <Text style={[type.small, styles.muted]}>Pas besoin de la peser.</Text>
+        </>
+      ) : (
+        <>
+          <SectionTitle>Combien ?</SectionTitle>
+          {split || weighed ? null : (
+            <Counter
+              value={count}
+              unit={things}
+              onChange={(value) => setBatches((current) => [{ ...current[0], numberOfPackages: String(value) }])}
+            />
+          )}
+          {counted ? null : (
+            <Field
+              label={fresh ? `En ${unitLabel}` : `Dans chaque paquet, en ${unitLabel}`}
+              value={quantity}
+              onChangeText={setQuantity}
+              keyboardType="decimal-pad"
+            />
+          )}
+          <Choices options={(reference?.units ?? []).map(countedAs)} selected={[unit]} onPress={(value) => chooseUnit(value as Unit)} />
+          {null !== each && !counted && count > 1 ? (
+            <Text style={[type.body, styles.ink]}>{`${frenchNumber(Math.round(each * count * 100) / 100)} ${unitLabel} en tout.`}</Text>
+          ) : null}
+        </>
+      )}
 
-        <SectionTitle>Rangé où ?</SectionTitle>
-        <Choices
-          options={(['pantry', 'fridge', 'freezer'] as const).map((value) => ({ value, label: capital(placeName(value)) }))}
-          selected={[location]}
-          onPress={setLocation}
-        />
+      <SectionTitle>Rangé où ?</SectionTitle>
+      <Choices
+        options={(['pantry', 'fridge', 'freezer'] as const).map((value) => ({ value, label: capital(placeName(value)) }))}
+        selected={[location]}
+        onPress={setLocation}
+      />
 
-        {/* Asked only when the answer changes a recipe: a chicken breast has four shapes, flour has none. */}
-        {cuts.length > 0 ? (
-          <>
-            <SectionTitle>Sous quelle forme ?</SectionTitle>
-            <Choices
-              options={cuts}
-              selected={null === cut ? [] : [cut]}
-              onPress={(value) => {
-                setCutTouched(true);
-                setCut(value === cut ? null : value);
+      {/* Asked only when the answer changes a recipe: a chicken breast has four shapes, flour has none. */}
+      {cuts.length > 0 ? (
+        <>
+          <SectionTitle>Sous quelle forme ?</SectionTitle>
+          <Choices
+            options={cuts}
+            selected={null === cut ? [] : [cut]}
+            onPress={(value) => {
+              setCutTouched(true);
+              setCut(value === cut ? null : value);
+            }}
+          />
+        </>
+      ) : null}
+
+      {spice ? null : (
+        <>
+          <SectionTitle>À manger avant</SectionTitle>
+          {split ? (
+            <DateBatches
+              batches={batches}
+              unit="avec cette date"
+              estimate={estimate}
+              onChange={(value) => {
+                dateTouched.current = true;
+                setBatches(value);
+              }}
+              onMerge={() => {
+                setSplit(false);
+                setBatches((current) => [{ ...current[0], numberOfPackages: String(count) }]);
               }}
             />
-          </>
-        ) : null}
-
-        {spice ? null : (
-          <>
-            <SectionTitle>À manger avant</SectionTitle>
-            {split ? (
-              <DateBatches
-                batches={batches}
-                unit="avec cette date"
+          ) : (
+            <>
+              <DateChoice
+                value={batches[0]}
                 estimate={estimate}
-                onChange={(value) => {
+                explanation={profile?.shelfLife.explanation}
+                onChange={(answer) => {
                   dateTouched.current = true;
-                  setBatches(value);
-                }}
-                onMerge={() => {
-                  setSplit(false);
-                  setBatches((current) => [{ ...current[0], numberOfPackages: String(count) }]);
+                  setBatches((current) => [{ ...current[0], ...answer }]);
                 }}
               />
-            ) : (
-              <>
-                <DateChoice
-                  value={batches[0]}
-                  estimate={estimate}
-                  explanation={profile?.shelfLife.explanation}
-                  onChange={(answer) => {
-                    dateTouched.current = true;
-                    setBatches((current) => [{ ...current[0], ...answer }]);
-                  }}
-                />
-                {count > 1 ? <TextLink label="Ils n'ont pas tous la même date" onPress={() => setSplit(true)} style={styles.start} /> : null}
-              </>
-            )}
-          </>
-        )}
+              {count > 1 ? <TextLink label="Ils n'ont pas tous la même date" onPress={() => setSplit(true)} style={styles.start} /> : null}
+            </>
+          )}
+        </>
+      )}
 
-        <FoodRow title="Plus de détails" detail={'' === details ? 'Marque, état, note' : details} onPress={() => setDetailed(true)} />
+      <FoodRow title="Plus de détails" detail={'' === details ? 'Marque, état, note' : details} onPress={() => setDetailed(true)} />
 
-        {/* Next to the button that said no: the top of the page may be far away. */}
-        {null !== error ? <Notice>{error}</Notice> : null}
-        <Button label="Ranger" onPress={() => void save(false)} loading={busy} />
-        <Button label="Ranger et en écrire un autre" kind="quiet" onPress={() => void save(true)} disabled={busy} />
-      </Screen>
-    </KeyboardAvoidingView>
+      {/* Next to the button that said no: the top of the page may be far away. */}
+      {null !== error ? <Notice>{error}</Notice> : null}
+      <Button label="Ranger" onPress={() => void save(false)} loading={busy} />
+      <Button label="Ranger et en écrire un autre" kind="quiet" onPress={() => void save(true)} disabled={busy} />
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
   ink: { color: palette.ink },
   muted: { color: palette.muted },
   start: { alignSelf: 'flex-start' },

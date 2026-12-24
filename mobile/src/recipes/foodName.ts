@@ -2,7 +2,7 @@ import { fold } from '../design/foods.ts';
 
 /** How it is kept or cut: the drawing, the steps and the stock already say it. */
 const STATES = new Set(
-  'a au aux de d en et la les ou un une environ frais fraiche fraiches surgele surgelee surgeles surgelees congele congelee congeles congelees decongeler ouvert ouverte ouverts entame entamee entames ferme fermee entier entiere entiers entieres tranche tranches des rondelle rondelles lamelle lamelles morceau morceaux pave paves cote cotes emince emincee eminces emincees hache hachee haches hachees rape rapee rapes rapees cube cubes filet filets piece pieces total chacun chacune g kg ml cl l'.split(
+  'a au aux de d en et la les ou un une environ frais fraiche fraiches surgele surgelee surgeles surgelees sec seche secs seches deshydrate deshydratee deshydrates deshydratees congele congelee congeles congelees decongeler ouvert ouverte ouverts entame entamee entames ferme fermee entier entiere entiers entieres tranche tranches des rondelle rondelles lamelle lamelles morceau morceaux pave paves cote cotes emince emincee eminces emincees hache hachee haches hachees rape rapee rapes rapees cube cubes filet filets piece pieces total chacun chacune g kg ml cl l'.split(
     ' ',
   ),
 );

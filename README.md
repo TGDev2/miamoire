@@ -1684,6 +1684,9 @@ sous le doigt ; les produits pris ne descendent qu'à la prochaine ouverture. «
 confronte la liste aux placards et dit à quel point il en est sûr ; « On en a déjà ? » lit un
 code-barres en rayon et répond, sans rien ajouter. Aucun de ces écrans n'appelle un modèle.
 
+Android dessine l'application sous le clavier : `Screen`, `ListScreen` et `Dialog` lui laissent sa place
+(`mobile/src/design/KeyboardRoom.tsx`), un écran n'a rien à faire de plus.
+
 Trois règles de message :
 
 - **Une panne se dit une fois**, sur une assiette cassée, avec ce qui reste vrai (« Rien n'est

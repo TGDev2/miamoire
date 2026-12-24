@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet, Text } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 
 import { api } from '../../../src/api/client';
 import type { ProductCutValue, ProductTraitValue, Reference, StockItem } from '../../../src/api/types';
@@ -98,7 +98,7 @@ export default function EditFoodScreen() {
   }
 
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.select({ ios: 'padding', default: undefined })}>
+    <>
       <Screen
         ground="yellow"
         top={<TopBar picto="close" onPress={back} />}
@@ -218,12 +218,11 @@ export default function EditFoodScreen() {
         <Button label="Réunir les deux" onPress={() => void save(true)} />
         <Button label="Garder séparés" kind="quiet" onPress={() => setSame(null)} />
       </Dialog>
-    </KeyboardAvoidingView>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
   ink: { color: palette.ink },
   muted: { color: palette.muted },
 });

@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Share, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { api, generateOperationKey } from '../api/client';
 import { loadFailureText } from '../api/loadFailure';
@@ -392,7 +392,7 @@ export function RecipeDetailView({
   return (
     // Les champs de quantité sont en bas de page, et le clavier les couvrait :
     // on corrigeait « 250 » en « 180 » sans voir ce qu'on tapait.
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.select({ ios: 'padding', default: undefined })}>
+    <>
       <Screen
         ground={ground}
         hero={hero}
@@ -574,12 +574,11 @@ export function RecipeDetailView({
           }}
         />
       </Dialog>
-    </KeyboardAvoidingView>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
   ink: { color: palette.ink },
   muted: { color: palette.muted },
   push: { flexGrow: 1 },

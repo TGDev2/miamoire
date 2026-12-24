@@ -16,6 +16,7 @@ import { Stack, useRootNavigationState, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useRef } from 'react';
 import { View } from 'react-native';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { FeedbackProvider } from '../src/components/Feedback';
@@ -65,6 +66,7 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
+      <KeyboardProvider>
       {/* La pastille de succès vit au-dessus de la pile de navigation, et non
           dans un écran : une action engagée sur « Aujourd'hui » doit pouvoir
           s'annuler depuis le stock, et partir quoi qu'il arrive ensuite. */}
@@ -133,6 +135,7 @@ export default function RootLayout() {
           </TimerProvider>
         </SessionProvider>
       </FeedbackProvider>
+      </KeyboardProvider>
     </SafeAreaProvider>
   );
 }

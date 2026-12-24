@@ -1,7 +1,7 @@
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet, Text } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 
 import { api } from '../../../src/api/client';
 import type { Reference, StockItem } from '../../../src/api/types';
@@ -106,85 +106,82 @@ export default function CorrectScreen() {
   const changed = null !== date || null !== level || null !== amount || (null !== pack && pack !== nowPack);
 
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.select({ ios: 'padding', default: undefined })}>
-      <Screen
-        ground="green"
-        top={<TopBar picto="close" onPress={back} />}
-        zone={
-          <BigTitle ground="green" small>
-            {`Corriger : ${nameOf(item)}`}
-          </BigTitle>
-        }
-      >
-        <SectionTitle>À manger avant</SectionTitle>
-        <Choices
-          options={[...NEAR, { value: OTHER, label: further && null !== chosenDay ? fullDate(chosenDay, new Date()) : 'Autre date' }]}
-          selected={undefined !== near ? [near] : further ? [OTHER] : []}
-          onPress={(value) => (OTHER === value ? setPicking(true) : setDate({ kind: 'day', day: inDays(Number(value), new Date()) }))}
+    <Screen
+      ground="green"
+      top={<TopBar picto="close" onPress={back} />}
+      zone={
+        <BigTitle ground="green" small>
+          {`Corriger : ${nameOf(item)}`}
+        </BigTitle>
+      }
+    >
+      <SectionTitle>À manger avant</SectionTitle>
+      <Choices
+        options={[...NEAR, { value: OTHER, label: further && null !== chosenDay ? fullDate(chosenDay, new Date()) : 'Autre date' }]}
+        selected={undefined !== near ? [near] : further ? [OTHER] : []}
+        onPress={(value) => (OTHER === value ? setPicking(true) : setDate({ kind: 'day', day: inDays(Number(value), new Date()) }))}
+      />
+      <Choices
+        options={[
+          { value: 'estimate', label: 'Pas de date écrite : estimez' },
+          { value: 'none', label: 'Aucune date' },
+        ]}
+        selected={null !== date && 'day' !== date.kind ? [date.kind] : null === date && null === written ? ['none'] : []}
+        onPress={(value) => setDate({ kind: value as 'estimate' | 'none' })}
+      />
+      {picking ? (
+        <DateTimePicker
+          value={null === chosenDay ? new Date() : new Date(`${chosenDay}T12:00:00`)}
+          mode="date"
+          onChange={(event, selected) => {
+            setPicking(false);
+            if ('set' === event.type && selected) setDate({ kind: 'day', day: isoDay(selected) });
+          }}
         />
-        <Choices
-          options={[
-            { value: 'estimate', label: 'Pas de date écrite : estimez' },
-            { value: 'none', label: 'Aucune date' },
-          ]}
-          selected={null !== date && 'day' !== date.kind ? [date.kind] : null === date && null === written ? ['none'] : []}
-          onPress={(value) => setDate({ kind: value as 'estimate' | 'none' })}
-        />
-        {picking ? (
-          <DateTimePicker
-            value={null === chosenDay ? new Date() : new Date(`${chosenDay}T12:00:00`)}
-            mode="date"
-            onChange={(event, selected) => {
-              setPicking(false);
-              if ('set' === event.type && selected) setDate({ kind: 'day', day: isoDay(selected) });
-            }}
-          />
-        ) : null}
+      ) : null}
 
-        {item.spice ? null : (
-          <>
-            <SectionTitle>{"Ce qu'il en reste"}</SectionTitle>
-            {reference ? (
-              <Choices
-                options={reference.fillLevels}
-                selected={null === level ? [] : [level]}
-                onPress={(value) => {
-                  setLevel(value === level ? null : value);
-                  setAmount(null);
-                }}
-              />
-            ) : null}
-            <Field
-              label={`Ou précisément, en ${unit}`}
-              value={amount ?? (null === level ? frenchNumber(item.remainingQuantity) : '')}
-              keyboardType="decimal-pad"
-              selectTextOnFocus
-              onChangeText={(value) => {
-                setLevel(null);
-                setAmount(value);
+      {item.spice ? null : (
+        <>
+          <SectionTitle>{"Ce qu'il en reste"}</SectionTitle>
+          {reference ? (
+            <Choices
+              options={reference.fillLevels}
+              selected={null === level ? [] : [level]}
+              onPress={(value) => {
+                setLevel(value === level ? null : value);
+                setAmount(null);
               }}
             />
-          </>
-        )}
+          ) : null}
+          <Field
+            label={`Ou précisément, en ${unit}`}
+            value={amount ?? (null === level ? frenchNumber(item.remainingQuantity) : '')}
+            keyboardType="decimal-pad"
+            selectTextOnFocus
+            onChangeText={(value) => {
+              setLevel(null);
+              setAmount(value);
+            }}
+          />
+        </>
+      )}
 
-        {item.spice || 'fresh' === item.variant.nature ? null : (
-          <>
-            <SectionTitle>Le paquet</SectionTitle>
-            <Choices options={packs} selected={[pack ?? nowPack]} onPress={setPack} />
-            {'closed' === pack && 'closed' !== nowPack ? (
-              <Text style={[type.small, styles.muted]}>{"Seulement s'il a été noté entamé par erreur."}</Text>
-            ) : null}
-          </>
-        )}
+      {item.spice || 'fresh' === item.variant.nature ? null : (
+        <>
+          <SectionTitle>Le paquet</SectionTitle>
+          <Choices options={packs} selected={[pack ?? nowPack]} onPress={setPack} />
+          {'closed' === pack && 'closed' !== nowPack ? (
+            <Text style={[type.small, styles.muted]}>{"Seulement s'il a été noté entamé par erreur."}</Text>
+          ) : null}
+        </>
+      )}
 
-        {null !== error ? <Notice>{error}</Notice> : null}
-        <Button label="Enregistrer" onPress={() => void save()} disabled={!changed} loading={'correct' === busy} />
-      </Screen>
-    </KeyboardAvoidingView>
+      {null !== error ? <Notice>{error}</Notice> : null}
+      <Button label="Enregistrer" onPress={() => void save()} disabled={!changed} loading={'correct' === busy} />
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
   muted: { color: palette.muted },
 });

@@ -2,8 +2,6 @@ import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
   Image,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   Share,
@@ -17,6 +15,7 @@ import { ServerAddressField } from '../src/components/ServerAddressField';
 import { Button, Card, ErrorBanner, Field, Loader, SectionTitle } from '../src/components/ui';
 import { useSession } from '../src/session/SessionContext';
 import { colors, font, radius, spacing, text } from '../src/theme';
+import { KeyboardRoom } from '../src/design/KeyboardRoom';
 
 const logo = require('../assets/images/logo.png');
 
@@ -147,7 +146,7 @@ export default function SetupScreen() {
   }
 
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardRoom>
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         {/* La promesse en grand, le nom en petit : c'est ce que l'application
             fait qui doit ouvrir l'écran, pas la marque. */}
@@ -273,12 +272,11 @@ export default function SetupScreen() {
           </Text>
         )}
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardRoom>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: colors.ground },
   container: { padding: spacing.xl, paddingTop: spacing.xxl * 2, paddingBottom: spacing.xxl },
   // The logotype's own proportions (2400 × 310): small, the promise below is the headline.
   logo: { width: 186, height: 24 },

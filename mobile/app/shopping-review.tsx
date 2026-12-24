@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError, api } from '../src/api/client';
 import { loadFailureText } from '../src/api/loadFailure';
@@ -381,92 +381,90 @@ export default function ShoppingReviewScreen() {
   const shown = allReady ? sorted : sorted.slice(0, READY_SHOWN);
 
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.select({ ios: 'padding', default: undefined })}>
-      <Screen
-        ground="coral"
-        top={<TopBar picto="close" onPress={close} />}
-        zone={
-          <>
-            <BigTitle ground="coral" small>
-              {0 === unknown.length
-                ? basketTitle(questions.length)
-                : null === resolveError
-                  ? 'Je regarde votre panier'
-                  : "Je n'ai pas pu vérifier le panier"}
-            </BigTitle>
-            {ready.length > 0 && questions.length > 0 ? (
-              <Lead ground="coral">{`${products(ready.length)} ${ready.length > 1 ? 'sont déjà prêts' : 'est déjà prêt'}.`}</Lead>
-            ) : null}
-          </>
-        }
-      >
-        {null !== confirmError ? <Notice>{confirmError}</Notice> : null}
-        {null !== resolveError ? (
-          <>
-            <Notice>{`${resolveError} Votre panier est gardé sur ce téléphone.`}</Notice>
-            <Button label="Vérifier à nouveau" kind="quiet" onPress={retryResolve} loading={checking} />
-          </>
-        ) : null}
+    <Screen
+      ground="coral"
+      top={<TopBar picto="close" onPress={close} />}
+      zone={
+        <>
+          <BigTitle ground="coral" small>
+            {0 === unknown.length
+              ? basketTitle(questions.length)
+              : null === resolveError
+                ? 'Je regarde votre panier'
+                : "Je n'ai pas pu vérifier le panier"}
+          </BigTitle>
+          {ready.length > 0 && questions.length > 0 ? (
+            <Lead ground="coral">{`${products(ready.length)} ${ready.length > 1 ? 'sont déjà prêts' : 'est déjà prêt'}.`}</Lead>
+          ) : null}
+        </>
+      }
+    >
+      {null !== confirmError ? <Notice>{confirmError}</Notice> : null}
+      {null !== resolveError ? (
+        <>
+          <Notice>{`${resolveError} Votre panier est gardé sur ce téléphone.`}</Notice>
+          <Button label="Vérifier à nouveau" kind="quiet" onPress={retryResolve} loading={checking} />
+        </>
+      ) : null}
 
-        {questions.map((line) => (
-          <QuestionCard
-            key={line.id}
-            line={line}
-            reference={reference}
-            checking={resolving.includes(line.id)}
-            error={lineErrors[line.id] ?? null}
-            {...actions(line.id)}
-            onIgnore={line.receipt ? () => ignore(line.id) : null}
-            onFocusChange={(focused) => holdLine(line.id, 'toDecide', focused)}
-            onDetails={() => setDetailed(line.id)}
-          />
-        ))}
+      {questions.map((line) => (
+        <QuestionCard
+          key={line.id}
+          line={line}
+          reference={reference}
+          checking={resolving.includes(line.id)}
+          error={lineErrors[line.id] ?? null}
+          {...actions(line.id)}
+          onIgnore={line.receipt ? () => ignore(line.id) : null}
+          onFocusChange={(focused) => holdLine(line.id, 'toDecide', focused)}
+          onDetails={() => setDetailed(line.id)}
+        />
+      ))}
 
-        {ready.length > 0 ? (
-          <>
-            <Button label={`Ranger ${products(ready.length)}`} onPress={confirmReturn} disabled={checking} />
-            {toDecide.length > 0 ? (
-              <Text style={[type.small, styles.muted, styles.center]}>
-                {toDecide.length > 1 ? 'Les autres attendront ici votre réponse.' : "L'autre attendra ici votre réponse."}
-              </Text>
-            ) : null}
-            <SectionTitle>Déjà prêts</SectionTitle>
-            {shown.map((line) => (
-              <View key={line.id}>
-                <FoodRow
-                  food={artFor(lineName(line))}
-                  title={[lineName(line), lineAmount(line)].filter(Boolean).join(', ')}
-                  detail={lineDetail(line, now)}
-                  trailing={placeName(line.storageLocation)}
-                  onPress={() => setDetailed(line.id)}
-                />
-                {lineErrors[line.id] ? <Notice>{lineErrors[line.id]}</Notice> : null}
-              </View>
-            ))}
-            {ready.length > shown.length ? (
-              <TextLink label={`Voir les ${ready.length - shown.length} autres`} onPress={() => setAllReady(true)} />
-            ) : null}
-          </>
-        ) : null}
-
-        {unknown.length > 0 ? (
-          <>
-            {null === resolveError ? <ActivityIndicator color={palette.ink} accessibilityLabel="Vérification du panier" /> : null}
-            {unknown.map((line) => (
+      {ready.length > 0 ? (
+        <>
+          <Button label={`Ranger ${products(ready.length)}`} onPress={confirmReturn} disabled={checking} />
+          {toDecide.length > 0 ? (
+            <Text style={[type.small, styles.muted, styles.center]}>
+              {toDecide.length > 1 ? 'Les autres attendront ici votre réponse.' : "L'autre attendra ici votre réponse."}
+            </Text>
+          ) : null}
+          <SectionTitle>Déjà prêts</SectionTitle>
+          {shown.map((line) => (
+            <View key={line.id}>
               <FoodRow
-                key={line.id}
-                food={'' === line.name.trim() ? 'box' : artFor(lineName(line))}
-                title={'' === line.name.trim() ? 'Un produit sans nom' : lineName(line)}
-                detail={null === resolveError ? undefined : 'Pas encore vérifié'}
+                food={artFor(lineName(line))}
+                title={[lineName(line), lineAmount(line)].filter(Boolean).join(', ')}
+                detail={lineDetail(line, now)}
+                trailing={placeName(line.storageLocation)}
                 onPress={() => setDetailed(line.id)}
               />
-            ))}
-          </>
-        ) : null}
+              {lineErrors[line.id] ? <Notice>{lineErrors[line.id]}</Notice> : null}
+            </View>
+          ))}
+          {ready.length > shown.length ? (
+            <TextLink label={`Voir les ${ready.length - shown.length} autres`} onPress={() => setAllReady(true)} />
+          ) : null}
+        </>
+      ) : null}
 
-        {ignored}
-      </Screen>
-    </KeyboardAvoidingView>
+      {unknown.length > 0 ? (
+        <>
+          {null === resolveError ? <ActivityIndicator color={palette.ink} accessibilityLabel="Vérification du panier" /> : null}
+          {unknown.map((line) => (
+            <FoodRow
+              key={line.id}
+              food={'' === line.name.trim() ? 'box' : artFor(lineName(line))}
+              title={'' === line.name.trim() ? 'Un produit sans nom' : lineName(line)}
+              detail={null === resolveError ? undefined : 'Pas encore vérifié'}
+              onPress={() => setDetailed(line.id)}
+            />
+          ))}
+        </>
+      ) : null}
+
+      {ignored}
+    </Screen>
   );
 }
 

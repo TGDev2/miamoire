@@ -1,6 +1,6 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { api, ApiError } from '../../src/api/client';
 import { loadFailureText } from '../../src/api/loadFailure';
@@ -292,6 +292,7 @@ function AddDialog({
   const [added, setAdded] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const what = useRef<TextInput>(null);
 
   useEffect(() => {
     if (!visible) return undefined;
@@ -339,9 +340,10 @@ function AddDialog({
   }
 
   return (
-    <Dialog visible={visible} title="Il vous faut" onDismiss={onDismiss}>
+    <Dialog visible={visible} title="Il vous faut" onDismiss={onDismiss} onShow={() => what.current?.focus()}>
       {null !== added ? <Notice tone="good">{`${added} : c'est sur la liste.`}</Notice> : null}
       <Field
+        ref={what}
         label="Quoi ?"
         value={name}
         onChangeText={(text) => {
@@ -349,7 +351,6 @@ function AddDialog({
           setError(null);
         }}
         placeholder="Pain, œufs, farine"
-        autoFocus
         returnKeyType="done"
         onSubmitEditing={() => void add()}
       />

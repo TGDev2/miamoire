@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import React, { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError, api } from '../src/api/client';
 import type { ImportedRecipe, RecipeImportResponse } from '../src/api/types';
@@ -8,6 +8,7 @@ import { Badge, Button, Card, ErrorBanner, Field, SectionTitle } from '../src/co
 import { useFeedback } from '../src/components/Feedback';
 import * as haptics from '../src/haptics';
 import { colors, feasibilityPresentation, font, spacing, text, thermal } from '../src/theme';
+import { KeyboardRoom } from '../src/design/KeyboardRoom';
 
 /**
  * Brings back a recipe written by another assistant.
@@ -103,7 +104,7 @@ export default function RecipeImportScreen() {
   const empty = '' === answer.trim();
 
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardRoom>
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         <Text style={text.body}>
           Rapportez ici une recette écrite par un autre assistant, pour la garder avec les vôtres.
@@ -194,7 +195,7 @@ export default function RecipeImportScreen() {
           l'autre assistant.
         </Text>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardRoom>
   );
 }
 

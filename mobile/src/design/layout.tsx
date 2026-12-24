@@ -3,6 +3,7 @@ import React, { useContext, useMemo, useRef, useState } from 'react';
 import { Animated, Modal, Platform, Pressable, RefreshControl, ScrollView, SectionList, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { KeyboardRoom } from './KeyboardRoom';
 import { FoodDot } from './Plate';
 import type { FoodArt } from './art';
 import { Pictogram, type Picto } from './icons';
@@ -67,26 +68,28 @@ export function Screen({
 
   return (
     <View style={[styles.page, { backgroundColor: grounds[ground].base }]}>
-      <Animated.ScrollView
-        contentContainerStyle={styles.scroll}
-        keyboardShouldPersistTaps="handled"
-        onScroll={follow}
-        scrollEventThrottle={16}
-      >
-        {hero}
-        <View style={[styles.zone, { paddingTop: insets.top + space.md }, !children && { paddingBottom: insets.bottom + space.xl }]}>
-          {hero ? <View style={styles.heroRoom}>{top}</View> : top}
-          {zone}
-        </View>
-        {children ? (
-          <View
-            onLayout={({ nativeEvent }) => setSheetTop(nativeEvent.layout.y)}
-            style={[styles.sheet, { paddingBottom: insets.bottom + space.xl }]}
-          >
-            {children}
+      <KeyboardRoom>
+        <Animated.ScrollView
+          contentContainerStyle={styles.scroll}
+          keyboardShouldPersistTaps="handled"
+          onScroll={follow}
+          scrollEventThrottle={16}
+        >
+          {hero}
+          <View style={[styles.zone, { paddingTop: insets.top + space.md }, !children && { paddingBottom: insets.bottom + space.xl }]}>
+            {hero ? <View style={styles.heroRoom}>{top}</View> : top}
+            {zone}
           </View>
-        ) : null}
-      </Animated.ScrollView>
+          {children ? (
+            <View
+              onLayout={({ nativeEvent }) => setSheetTop(nativeEvent.layout.y)}
+              style={[styles.sheet, { paddingBottom: insets.bottom + space.xl }]}
+            >
+              {children}
+            </View>
+          ) : null}
+        </Animated.ScrollView>
+      </KeyboardRoom>
       {strip}
       {overTabBar ? null : <SystemBarStrip color={children ? palette.white : grounds[ground].base} />}
     </View>
@@ -131,36 +134,38 @@ export function ListScreen<Item, Section extends { title: string }>({
       {/* Pulled down on iOS, the page shows its own ground and not a white gap. Android does
           not pull: there it would only show as a hairline between two rows. */}
       {'ios' === Platform.OS ? <View style={[styles.behind, { backgroundColor: grounds[ground].base }]} /> : null}
-      <AnimatedSections<Item, Section>
-        sections={sections}
-        keyExtractor={keyOf}
-        onScroll={follow}
-        scrollEventThrottle={16}
-        stickySectionHeadersEnabled={false}
-        keyboardDismissMode="on-drag"
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ flexGrow: 1, paddingBottom: (overTabBar ? 0 : insets.bottom) + space.xl }}
-        refreshControl={
-          undefined === onRefresh ? undefined : (
-            <RefreshControl refreshing={refreshing ?? false} onRefresh={onRefresh} progressViewOffset={insets.top} colors={[palette.ink]} tintColor={palette.ink} />
-          )
-        }
-        ListHeaderComponent={
-          <View onLayout={({ nativeEvent }) => setSheetTop(nativeEvent.layout.height - corner.sheet)} style={{ backgroundColor: grounds[ground].base }}>
-            <View style={[styles.zone, { paddingTop: insets.top + space.md }]}>
-              {top}
-              {zone}
+      <KeyboardRoom>
+        <AnimatedSections<Item, Section>
+          sections={sections}
+          keyExtractor={keyOf}
+          onScroll={follow}
+          scrollEventThrottle={16}
+          stickySectionHeadersEnabled={false}
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: (overTabBar ? 0 : insets.bottom) + space.xl }}
+          refreshControl={
+            undefined === onRefresh ? undefined : (
+              <RefreshControl refreshing={refreshing ?? false} onRefresh={onRefresh} progressViewOffset={insets.top} colors={[palette.ink]} tintColor={palette.ink} />
+            )
+          }
+          ListHeaderComponent={
+            <View onLayout={({ nativeEvent }) => setSheetTop(nativeEvent.layout.height - corner.sheet)} style={{ backgroundColor: grounds[ground].base }}>
+              <View style={[styles.zone, { paddingTop: insets.top + space.md }]}>
+                {top}
+                {zone}
+              </View>
+              <View style={styles.listTop} />
             </View>
-            <View style={styles.listTop} />
-          </View>
-        }
-        renderSectionHeader={({ section }) => (
-          <View style={styles.listTitle}>{section.title ? <SectionTitle>{section.title}</SectionTitle> : null}</View>
-        )}
-        renderItem={({ item, section }) => <View style={styles.listRow}>{renderItem(item, section)}</View>}
-        ListEmptyComponent={empty ? <View style={styles.listRow}>{empty}</View> : null}
-        ListFooterComponent={footer ? <View style={styles.listRow}>{footer}</View> : null}
-      />
+          }
+          renderSectionHeader={({ section }) => (
+            <View style={styles.listTitle}>{section.title ? <SectionTitle>{section.title}</SectionTitle> : null}</View>
+          )}
+          renderItem={({ item, section }) => <View style={styles.listRow}>{renderItem(item, section)}</View>}
+          ListEmptyComponent={empty ? <View style={styles.listRow}>{empty}</View> : null}
+          ListFooterComponent={footer ? <View style={styles.listRow}>{footer}</View> : null}
+        />
+      </KeyboardRoom>
       {strip}
       {overTabBar ? null : <SystemBarStrip color={palette.white} />}
     </View>
@@ -324,27 +329,34 @@ export function Dialog({
   visible,
   title,
   onDismiss,
+  onShow,
   children,
 }: {
   visible: boolean;
   title: string;
   onDismiss: () => void;
+  /** Once open: a field focused before that gets no keyboard on Android. */
+  onShow?: () => void;
   children: React.ReactNode;
 }) {
   const insets = useSafeAreaInsets();
 
   return (
-    <Modal visible={visible} transparent animationType="slide" statusBarTranslucent onRequestClose={onDismiss}>
+    <Modal visible={visible} transparent animationType="slide" statusBarTranslucent onShow={onShow} onRequestClose={onDismiss}>
       <View style={styles.backdrop}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onDismiss} accessibilityLabel="Fermer" accessibilityRole="button" />
-        <View style={[styles.dialog, { paddingBottom: insets.bottom + space.xl }]} accessibilityViewIsModal>
-          <ScrollView bounces={false} contentContainerStyle={styles.dialogContent} keyboardShouldPersistTaps="handled">
-            <Text accessibilityRole="header" style={[type.dialog, styles.ink]}>
-              {typeset(title)}
-            </Text>
-            {children}
-          </ScrollView>
-        </View>
+        <KeyboardRoom>
+          <View style={styles.dialogRoom}>
+            <Pressable style={StyleSheet.absoluteFill} onPress={onDismiss} accessibilityLabel="Fermer" accessibilityRole="button" />
+            <View style={[styles.dialog, { paddingBottom: insets.bottom + space.xl }]} accessibilityViewIsModal>
+              <ScrollView bounces={false} contentContainerStyle={styles.dialogContent} keyboardShouldPersistTaps="handled">
+                <Text accessibilityRole="header" style={[type.dialog, styles.ink]}>
+                  {typeset(title)}
+                </Text>
+                {children}
+              </ScrollView>
+            </View>
+          </View>
+        </KeyboardRoom>
       </View>
     </Modal>
   );
@@ -389,7 +401,8 @@ const styles = StyleSheet.create({
 
   notice: { paddingVertical: 14, paddingHorizontal: 18, borderRadius: corner.field },
 
-  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(11, 42, 38, 0.62)' },
+  backdrop: { flex: 1, backgroundColor: 'rgba(11, 42, 38, 0.62)' },
+  dialogRoom: { flex: 1, justifyContent: 'flex-end' },
   dialog: {
     maxHeight: '88%',
     paddingTop: 28,

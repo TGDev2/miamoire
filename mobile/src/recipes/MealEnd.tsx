@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { api, ApiError } from '../api/client';
 import { loadFailureText } from '../api/loadFailure';
@@ -225,65 +225,62 @@ export function MealEnd({
   const nothing = 0 === proposal.length || true === meal?.blocked;
 
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.select({ ios: 'padding', default: undefined })}>
-      <Screen
-        ground={ground}
-        hero={<HeroPlate ground={ground} {...plateFor(recipe)} />}
-        top={<TopBar picto="close" onPress={onClose} />}
-        zone={
-          <>
-            <BigTitle ground={ground}>À table !</BigTitle>
-            <Lead ground={ground}>
-              {nothing
-                ? 'Je ne sais pas quoi retirer de vos placards pour cette recette. Faites-le depuis Placards.'
-                : "Qu'avez-vous vraiment utilisé ? Je mets vos placards à jour."}
-            </Lead>
-          </>
-        }
-      >
-        {null !== error ? <Notice>{error}</Notice> : null}
-        {nothing
-          ? null
-          : proposal.map(({ key, label, quantity, unit }) => {
-              const name = foodName(label);
-              const changed = parseQuantity(amounts[key]) !== quantity;
+    <Screen
+      ground={ground}
+      hero={<HeroPlate ground={ground} {...plateFor(recipe)} />}
+      top={<TopBar picto="close" onPress={onClose} />}
+      zone={
+        <>
+          <BigTitle ground={ground}>À table !</BigTitle>
+          <Lead ground={ground}>
+            {nothing
+              ? 'Je ne sais pas quoi retirer de vos placards pour cette recette. Faites-le depuis Placards.'
+              : "Qu'avez-vous vraiment utilisé ? Je mets vos placards à jour."}
+          </Lead>
+        </>
+      }
+    >
+      {null !== error ? <Notice>{error}</Notice> : null}
+      {nothing
+        ? null
+        : proposal.map(({ key, label, quantity, unit }) => {
+            const name = foodName(label);
+            const changed = parseQuantity(amounts[key]) !== quantity;
 
-              return (
-                <View key={key} style={styles.row}>
-                  <FoodDot food={artFor(label)} />
-                  <View style={styles.name}>
-                    <Text style={[type.row, styles.ink]}>{name}</Text>
-                    {changed ? <Text style={[type.small, styles.muted]}>prévu : {quantityText(quantity, unit)}</Text> : null}
-                  </View>
-                  <TextInput
-                    value={amounts[key] ?? ''}
-                    onChangeText={(value) => setAmounts((all) => ({ ...all, [key]: value }))}
-                    keyboardType="decimal-pad"
-                    selectTextOnFocus
-                    accessibilityLabel={`Quantité utilisée, ${name}`}
-                    style={styles.amount}
-                  />
-                  <Text style={[type.label, styles.muted, styles.unit]}>{'piece' === unit ? '' : unit}</Text>
+            return (
+              <View key={key} style={styles.row}>
+                <FoodDot food={artFor(label)} />
+                <View style={styles.name}>
+                  <Text style={[type.row, styles.ink]}>{name}</Text>
+                  {changed ? <Text style={[type.small, styles.muted]}>prévu : {quantityText(quantity, unit)}</Text> : null}
                 </View>
-              );
-            })}
-        <View style={styles.push} />
-        {nothing ? (
-          <Button label="Fini" onPress={leave} />
-        ) : (
-          <>
-            <Button label="Retirer de mes placards" onPress={() => void takeOut()} loading={busy} />
-            <Button label="Ne rien retirer" kind="quiet" onPress={leave} disabled={busy} />
-          </>
-        )}
-        {null !== onSteps ? <TextLink label="Revenir aux étapes" onPress={onSteps} /> : null}
-      </Screen>
-    </KeyboardAvoidingView>
+                <TextInput
+                  value={amounts[key] ?? ''}
+                  onChangeText={(value) => setAmounts((all) => ({ ...all, [key]: value }))}
+                  keyboardType="decimal-pad"
+                  selectTextOnFocus
+                  accessibilityLabel={`Quantité utilisée, ${name}`}
+                  style={styles.amount}
+                />
+                <Text style={[type.label, styles.muted, styles.unit]}>{'piece' === unit ? '' : unit}</Text>
+              </View>
+            );
+          })}
+      <View style={styles.push} />
+      {nothing ? (
+        <Button label="Fini" onPress={leave} />
+      ) : (
+        <>
+          <Button label="Retirer de mes placards" onPress={() => void takeOut()} loading={busy} />
+          <Button label="Ne rien retirer" kind="quiet" onPress={leave} disabled={busy} />
+        </>
+      )}
+      {null !== onSteps ? <TextLink label="Revenir aux étapes" onPress={onSteps} /> : null}
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
   ink: { color: palette.ink },
   muted: { color: palette.muted },
   push: { flexGrow: 1 },

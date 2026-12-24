@@ -1,6 +1,6 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { api, generateOperationKey } from '../src/api/client';
 import { loadFailureText } from '../src/api/loadFailure';
@@ -126,102 +126,100 @@ export default function QuickMealScreen() {
   const shown = '' === wanted ? likely : found;
 
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.select({ ios: 'padding', default: undefined })}>
-      <ListScreen<StockItem, { title: string }>
-        ground="coral"
-        top={<TopBar picto="close" onPress={close} />}
-        zone={
-          <>
-            <BigTitle ground="coral" small>
-              {"Qu'avez-vous mangé ?"}
-            </BigTitle>
-            <Field label="Chercher un aliment" value={needle} onChangeText={setNeedle} autoCorrect={false} onGround />
-          </>
-        }
-        sections={shown.length > 0 ? [{ title: '' === wanted ? 'Sans doute' : 'Dans vos placards', data: shown }] : []}
-        keyOf={({ id }) => id}
-        renderItem={(item) => {
-          const open = item.id === openId;
-          const { request } = oneLess(item);
+    <ListScreen<StockItem, { title: string }>
+      ground="coral"
+      top={<TopBar picto="close" onPress={close} />}
+      zone={
+        <>
+          <BigTitle ground="coral" small>
+            {"Qu'avez-vous mangé ?"}
+          </BigTitle>
+          <Field label="Chercher un aliment" value={needle} onChangeText={setNeedle} autoCorrect={false} onGround />
+        </>
+      }
+      sections={shown.length > 0 ? [{ title: '' === wanted ? 'Sans doute' : 'Dans vos placards', data: shown }] : []}
+      keyOf={({ id }) => id}
+      renderItem={(item) => {
+        const open = item.id === openId;
+        const { request } = oneLess(item);
 
-          return (
-            <View style={open && styles.open}>
-              <Pressable
-                onPress={() => {
-                  haptics.select();
-                  setOpenId(open ? null : item.id);
-                  setOther(null);
-                  setError(null);
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={`${nameOf(item)}, ${rowDetail(item)}`}
-                accessibilityState={{ expanded: open }}
-                style={styles.row}
-              >
-                <FoodDot food={artFor(nameOf(item), Boolean(item.spice))} fill={open ? palette.white : palette.mist} />
-                <View style={styles.flex}>
-                  <Text style={[type.row, styles.ink]}>{nameOf(item)}</Text>
-                  <Text style={[type.small, styles.muted]}>{rowDetail(item)}</Text>
-                </View>
-                <Pictogram name={open ? 'down' : 'right'} size={22} weight={3} />
-              </Pressable>
-              {open ? (
-                <View style={styles.answers}>
-                  {canTakeOne(item) ? (
-                    <Button
-                      label={item.isDiscreteUnit ? 'Un seul' : 'Un paquet'}
-                      onPress={() => void eat(item, 'one', (key) => api.consume(item.id, request, key))}
-                      disabled={busy}
-                      style={styles.answer}
+        return (
+          <View style={open && styles.open}>
+            <Pressable
+              onPress={() => {
+                haptics.select();
+                setOpenId(open ? null : item.id);
+                setOther(null);
+                setError(null);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={`${nameOf(item)}, ${rowDetail(item)}`}
+              accessibilityState={{ expanded: open }}
+              style={styles.row}
+            >
+              <FoodDot food={artFor(nameOf(item), Boolean(item.spice))} fill={open ? palette.white : palette.mist} />
+              <View style={styles.flex}>
+                <Text style={[type.row, styles.ink]}>{nameOf(item)}</Text>
+                <Text style={[type.small, styles.muted]}>{rowDetail(item)}</Text>
+              </View>
+              <Pictogram name={open ? 'down' : 'right'} size={22} weight={3} />
+            </Pressable>
+            {open ? (
+              <View style={styles.answers}>
+                {canTakeOne(item) ? (
+                  <Button
+                    label={item.isDiscreteUnit ? 'Un seul' : 'Un paquet'}
+                    onPress={() => void eat(item, 'one', (key) => api.consume(item.id, request, key))}
+                    disabled={busy}
+                    style={styles.answer}
+                  />
+                ) : null}
+                <Button
+                  label="Il en reste la moitié"
+                  kind="white"
+                  onPress={() => void eat(item, 'half', (key) => api.correct(item.id, item.spice ? { spiceLevel: 'half' } : { fillLevel: 'half' }, key, item.revision))}
+                  disabled={busy}
+                  style={styles.answer}
+                />
+                <Button
+                  label="Tout"
+                  kind="white"
+                  onPress={() => void eat(item, 'all', (key) => api.consume(item.id, { mode: 'all' }, key))}
+                  disabled={busy}
+                  style={styles.answer}
+                />
+                {item.spice ? null : (
+                  <Button label="Autre quantité" kind="white" onPress={() => setOther(null === other ? '' : null)} disabled={busy} style={styles.answer} />
+                )}
+                {null !== other ? (
+                  <View style={styles.other}>
+                    <Field
+                      label={'piece' === item.unit ? `Combien, sur ${amountText(item)} ?` : `Combien, en ${item.unitLabel} ?`}
+                      value={other}
+                      keyboardType="decimal-pad"
+                      autoFocus
+                      onGround
+                      onChangeText={setOther}
                     />
-                  ) : null}
-                  <Button
-                    label="Il en reste la moitié"
-                    kind="white"
-                    onPress={() => void eat(item, 'half', (key) => api.correct(item.id, item.spice ? { spiceLevel: 'half' } : { fillLevel: 'half' }, key, item.revision))}
-                    disabled={busy}
-                    style={styles.answer}
-                  />
-                  <Button
-                    label="Tout"
-                    kind="white"
-                    onPress={() => void eat(item, 'all', (key) => api.consume(item.id, { mode: 'all' }, key))}
-                    disabled={busy}
-                    style={styles.answer}
-                  />
-                  {item.spice ? null : (
-                    <Button label="Autre quantité" kind="white" onPress={() => setOther(null === other ? '' : null)} disabled={busy} style={styles.answer} />
-                  )}
-                  {null !== other ? (
-                    <View style={styles.other}>
-                      <Field
-                        label={'piece' === item.unit ? `Combien, sur ${amountText(item)} ?` : `Combien, en ${item.unitLabel} ?`}
-                        value={other}
-                        keyboardType="decimal-pad"
-                        autoFocus
-                        onGround
-                        onChangeText={setOther}
-                      />
-                      <Button label="Enregistrer" onPress={() => eatOther(item)} loading={busy} />
-                    </View>
-                  ) : null}
-                  {null !== error ? <Notice>{error}</Notice> : null}
-                </View>
-              ) : null}
-            </View>
-          );
-        }}
-        empty={
-          <Text style={[type.body, styles.ink]}>
-            {'' === wanted
-              ? "Rien n'a été entamé récemment. Cherchez l'aliment par son nom."
-              : null === stock
-                ? 'Je cherche dans vos placards…'
-                : `Je n'ai pas de « ${wanted} » dans vos placards.`}
-          </Text>
-        }
-      />
-    </KeyboardAvoidingView>
+                    <Button label="Enregistrer" onPress={() => eatOther(item)} loading={busy} />
+                  </View>
+                ) : null}
+                {null !== error ? <Notice>{error}</Notice> : null}
+              </View>
+            ) : null}
+          </View>
+        );
+      }}
+      empty={
+        <Text style={[type.body, styles.ink]}>
+          {'' === wanted
+            ? "Rien n'a été entamé récemment. Cherchez l'aliment par son nom."
+            : null === stock
+              ? 'Je cherche dans vos placards…'
+              : `Je n'ai pas de « ${wanted} » dans vos placards.`}
+        </Text>
+      }
+    />
   );
 }
 

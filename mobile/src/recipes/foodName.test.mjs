@@ -12,6 +12,7 @@ test('the notes of the model are not part of the name', () => {
 
 test('what the shop writes for itself is not part of the name', () => {
   assert.equal(foodName('500G Spaghetti Court'), 'Spaghetti Court');
+  assert.equal(foodName('Fleur de sel (sec / déshydraté)'), 'Fleur de sel');
   assert.equal(foodName('Yaourts nature 8 x 125 g'), 'Yaourts nature');
   assert.equal(foodName('La sauce italienne à la viande rôtie (3 x 3021690017670)'), 'La sauce italienne à la viande rôtie');
   assert.equal(foodName('30 boulettes au bœuf'), '30 boulettes au bœuf');
