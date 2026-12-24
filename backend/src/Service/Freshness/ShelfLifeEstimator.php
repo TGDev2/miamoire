@@ -183,6 +183,23 @@ class ShelfLifeEstimator
         'pates fraiches' => ['fridge' => 5],
     ];
 
+    /**
+     * Bottles and jars that wait in the cupboard for months, even once open.
+     *
+     * Apart from {@see FOODS} on purpose: the longest term wins there, so « poulet
+     * au vinaigre » would keep like vinegar. See {@see condimentIn()} for when they count.
+     *
+     * @var array<string, int>
+     */
+    private const CONDIMENT_DAYS = [
+        'vinaigre' => 730,
+        'moutarde' => 365,
+        'vin' => 365,
+    ];
+
+    /** « rillettes au vin blanc », « cornichons à la moutarde », « sauce vin rouge » : a dish, not a bottle. */
+    private const SEASONED_PATTERN = '/\b(?:au|aux|a la|a l|sauce)\b/';
+
     /** @var array<value-of<ProductTrait>, int> */
     private const TRAIT_DAYS = [
         'canned' => 730,
@@ -331,6 +348,12 @@ class ShelfLifeEstimator
             );
         }
 
+        $condiment = StorageLocation::Pantry === $location ? $this->condimentIn($name, $food['term'] ?? null) : null;
+
+        if (null !== $condiment) {
+            return ShelfLifeEstimate::fromFood(self::CONDIMENT_DAYS[$condiment], $condiment, $location);
+        }
+
         if (null !== $food) {
             return ShelfLifeEstimate::fromFood(
                 $this->daysFor($food['value'], $location),
@@ -406,6 +429,30 @@ class ShelfLifeEstimator
     private function daysFor(array $days, StorageLocation $location): int
     {
         return $days[$location->value] ?? min($days);
+    }
+
+    /**
+     * The condiment a name is about, or `null` when it only seasons something
+     * else. A name says what it is before what it is made of: « vinaigre de
+     * pomme » is vinegar, « betterave vinaigre » is a beetroot.
+     */
+    private function condimentIn(string $name, ?string $foodTerm): ?string
+    {
+        $words = $this->normalizer->toWords($name);
+
+        if (1 === preg_match(self::SEASONED_PATTERN, $words)) {
+            return null;
+        }
+
+        $term = $this->matcher->match($name, [], self::CONDIMENT_DAYS)['term'] ?? null;
+
+        if (null === $term || null === $foodTerm) {
+            return $term;
+        }
+
+        $food = mb_strpos($words, explode(' ', $foodTerm)[0]);
+
+        return false === $food || mb_strpos($words, $term) < $food ? $term : null;
     }
 
     private function namesACan(string $name, ?string $category): bool
