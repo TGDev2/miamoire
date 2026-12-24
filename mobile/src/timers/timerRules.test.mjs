@@ -832,3 +832,13 @@ test('une session de cuisine s’enregistre sous cooking.v1 et se relit à l’i
     assert.deepEqual(read, session);
   }
 });
+
+test('la bibliothèque corrigée dit à Android 16 que le minuteur est une alarme', () => {
+  const { version } = JSON.parse(readFileSync(new URL('../../node_modules/expo-notifications/package.json', import.meta.url), 'utf8'));
+  const patch = readFileSync(new URL(`../../patches/expo-notifications+${version}.patch`, import.meta.url), 'utf8');
+  const { expo } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+
+  assert.match(patch, /^\+.*setCategory\(NotificationCompat\.CATEGORY_ALARM\)/m);
+  // Sans quoi Gradle prend l'archive livrée par Expo, et ignore le patch.
+  assert.deepEqual(expo.autolinking.android.buildFromSource, ['expo-notifications']);
+});

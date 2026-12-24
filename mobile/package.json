@@ -22,6 +22,7 @@
     "expo-secure-store": "~57.0.1",
     "expo-splash-screen": "~57.0.10",
     "expo-status-bar": "~57.0.1",
+    "patch-package": "^8.0.1",
     "react": "19.2.3",
     "react-native": "0.86.0",
     "react-native-gesture-handler": "~2.32.0",
@@ -35,7 +36,8 @@
     "typescript": "~6.0.3"
   },
   "comments": {
-    "overrides": "react-dom n'est tiré que par les outils de développement web d'Expo, jamais embarqué dans l'APK. Laissé libre, npm y installe une version exigeant un React plus récent que celui imposé par le SDK 57, et toute installation échoue. On l'aligne donc sur la version de React du projet."
+    "overrides": "react-dom n'est tiré que par les outils de développement web d'Expo, jamais embarqué dans l'APK. Laissé libre, npm y installe une version exigeant un React plus récent que celui imposé par le SDK 57, et toute installation échoue. On l'aligne donc sur la version de React du projet.",
+    "patches": "expo-notifications : Android 16 joue un canal « alarme » comme une simple notification si la notification ne se dit pas alarme elle-même (catégorie `alarm`), ce que la bibliothèque ne fait pas (expo/expo#55844). Sans le patch, un minuteur ne sonne pas en mode vibreur. `buildFromSource` fait compiler le code corrigé au lieu de l'archive livrée par Expo. À retirer quand la bibliothèque le fera."
   },
   "overrides": {
     "react-dom": "19.2.3"
@@ -48,7 +50,17 @@
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test \"src/**/*.test.mjs\"",
     "timeline:demo": "node --experimental-strip-types scripts/timeline-demo.mjs",
-    "distribute:android": "node scripts/distribute-android.mjs"
+    "distribute:android": "node scripts/distribute-android.mjs",
+    "postinstall": "patch-package"
   },
-  "private": true
+  "private": true,
+  "expo": {
+    "autolinking": {
+      "android": {
+        "buildFromSource": [
+          "expo-notifications"
+        ]
+      }
+    }
+  }
 }

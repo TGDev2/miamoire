@@ -1,0 +1,32 @@
+diff --git a/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/notifications/presentation/builders/BaseNotificationBuilder.kt b/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/notifications/presentation/builders/BaseNotificationBuilder.kt
+index 4648af1..8284982 100644
+--- a/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/notifications/presentation/builders/BaseNotificationBuilder.kt
++++ b/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/notifications/presentation/builders/BaseNotificationBuilder.kt
+@@ -3,6 +3,7 @@ package expo.modules.notifications.notifications.presentation.builders
+ import android.app.NotificationChannel
+ import android.app.NotificationManager
+ import android.content.Context
++import android.media.AudioAttributes
+ import android.os.Build
+ import android.util.Log
+ import androidx.annotation.RequiresApi
+@@ -33,9 +34,19 @@ abstract class BaseNotificationBuilder protected constructor(protected val conte
+ 
+   fun createBuilder(): NotificationCompat.Builder {
+     val builder = channelId?.let { NotificationCompat.Builder(context, it) } ?: NotificationCompat.Builder(context)
++    if (usesAlarmAudio()) {
++      builder.setCategory(NotificationCompat.CATEGORY_ALARM)
++    }
+     return builder
+   }
+ 
++  /** Android 16 plays an alarm channel as an ordinary notification unless the notification says it is an alarm. */
++  private fun usesAlarmAudio(): Boolean {
++    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
++    val channel = channelId?.let { notificationsChannelManager.getNotificationChannel(it) }
++    return channel?.audioAttributes?.usage == AudioAttributes.USAGE_ALARM
++  }
++
+   protected val channelId: String?
+     /**
+      * @return A [NotificationChannel]'s identifier to use for the notification.

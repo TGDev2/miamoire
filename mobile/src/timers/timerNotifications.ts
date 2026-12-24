@@ -79,6 +79,9 @@ export function timerNotificationRequest(timer: Timer): Notifications.Notificati
  *
  * L'usage est celui d'une alarme, comme le minuteur de l'horloge : un téléphone
  * laissé en vibreur sur le plan de travail sonne quand même.
+ *
+ * Depuis Android 16, le canal ne suffit pas : la notification doit elle aussi se dire
+ * alarme, ce qu'ajoute `patches/expo-notifications+*.patch`.
  */
 export async function ensureTimerChannel(): Promise<void> {
   if (Platform.OS !== 'android') return;
