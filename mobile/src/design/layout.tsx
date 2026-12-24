@@ -1,12 +1,13 @@
 import { BottomTabBarHeightContext } from 'expo-router/js-tabs';
 import React, { useContext, useMemo, useRef, useState } from 'react';
-import { Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Modal, Platform, Pressable, RefreshControl, ScrollView, SectionList, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FoodDot } from './Plate';
 import type { FoodArt } from './art';
 import { Pictogram, type Picto } from './icons';
 import { corner, grounds, gutter, palette, space, textOn, touch, type, type Ground } from './tokens';
+import { typeset } from './typeset';
 
 /**
  * A screen: the colored zone that says one thing, then the white sheet that
@@ -15,23 +16,9 @@ import { corner, grounds, gutter, palette, space, textOn, touch, type, type Grou
  * ground once the page has moved, white once the sheet is up there. So do the
  * buttons of the phone, when no tab bar stands behind them.
  */
-export function Screen({
-  ground,
-  hero,
-  top,
-  zone,
-  children,
-}: {
-  ground: Ground;
-  /** A `HeroPlate`. The zone then leaves room for it above the title. */
-  hero?: React.ReactNode;
-  /** A `TopBar`, or a word: over the plate when there is one, above the title otherwise. */
-  top?: React.ReactNode;
-  zone: React.ReactNode;
-  children?: React.ReactNode;
-}) {
+/** What stands behind the clock while a page scrolls, and what follows its scroll. */
+function useClockStrip(ground: Ground) {
   const insets = useSafeAreaInsets();
-  const overTabBar = undefined !== useContext(BottomTabBarHeightContext);
   const scrolled = useRef(new Animated.Value(0)).current;
   const [sheetTop, setSheetTop] = useState<number | null>(null);
   const follow = useMemo(
@@ -41,6 +28,42 @@ export function Screen({
   const appears = (from: number, to: number) =>
     scrolled.interpolate({ inputRange: [from, to], outputRange: [0, 1], extrapolate: 'clamp' });
   const reached = null === sheetTop ? null : Math.max(1, sheetTop - insets.top);
+
+  const strip = (
+    <>
+      <Animated.View
+        pointerEvents="none"
+        style={[styles.strip, { height: insets.top, backgroundColor: grounds[ground].base, opacity: appears(0, 24) }]}
+      />
+      {null !== reached ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.strip, { height: insets.top, backgroundColor: palette.white, opacity: appears(reached - 1, reached) }]}
+        />
+      ) : null}
+    </>
+  );
+
+  return { insets, follow, strip, setSheetTop };
+}
+
+export function Screen({
+  ground,
+  zone,
+  hero,
+  top,
+  children,
+}: {
+  ground: Ground;
+  /** What the screen says, on the colored ground. */
+  zone: React.ReactNode;
+  /** The big plate, behind the text: `<HeroPlate />`. The text then starts below it. */
+  hero?: React.ReactNode;
+  top?: React.ReactNode;
+  children?: React.ReactNode;
+}) {
+  const { insets, follow, strip, setSheetTop } = useClockStrip(ground);
+  const overTabBar = undefined !== useContext(BottomTabBarHeightContext);
 
   return (
     <View style={[styles.page, { backgroundColor: grounds[ground].base }]}>
@@ -64,17 +87,81 @@ export function Screen({
           </View>
         ) : null}
       </Animated.ScrollView>
-      <Animated.View
-        pointerEvents="none"
-        style={[styles.strip, { height: insets.top, backgroundColor: grounds[ground].base, opacity: appears(0, 24) }]}
-      />
-      {null !== reached ? (
-        <Animated.View
-          pointerEvents="none"
-          style={[styles.strip, { height: insets.top, backgroundColor: palette.white, opacity: appears(reached - 1, reached) }]}
-        />
-      ) : null}
+      {strip}
       {overTabBar ? null : <SystemBarStrip color={children ? palette.white : grounds[ground].base} />}
+    </View>
+  );
+}
+
+const AnimatedSections = Animated.createAnimatedComponent(SectionList) as unknown as typeof SectionList;
+
+/**
+ * The same page for a list that may be long: it recycles its rows, and the sheet
+ * is drawn row by row under the zone.
+ */
+export function ListScreen<Item, Section extends { title: string }>({
+  ground,
+  top,
+  zone,
+  sections,
+  keyOf,
+  renderItem,
+  empty,
+  footer,
+  refreshing,
+  onRefresh,
+}: {
+  ground: Ground;
+  top?: React.ReactNode;
+  zone: React.ReactNode;
+  sections: Array<Section & { data: Item[] }>;
+  keyOf: (item: Item) => string;
+  renderItem: (item: Item, section: Section) => React.ReactElement;
+  /** Instead of the rows, when there is none. */
+  empty?: React.ReactNode;
+  footer?: React.ReactNode;
+  refreshing?: boolean;
+  onRefresh?: () => void;
+}) {
+  const { insets, follow, strip, setSheetTop } = useClockStrip(ground);
+  const overTabBar = undefined !== useContext(BottomTabBarHeightContext);
+
+  return (
+    <View style={[styles.page, { backgroundColor: palette.white }]}>
+      {/* Pulled down, the page shows its own ground and not a white gap. */}
+      <View style={[styles.behind, { backgroundColor: grounds[ground].base }]} />
+      <AnimatedSections<Item, Section>
+        sections={sections}
+        keyExtractor={keyOf}
+        onScroll={follow}
+        scrollEventThrottle={16}
+        stickySectionHeadersEnabled={false}
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ flexGrow: 1, paddingBottom: (overTabBar ? 0 : insets.bottom) + space.xl }}
+        refreshControl={
+          undefined === onRefresh ? undefined : (
+            <RefreshControl refreshing={refreshing ?? false} onRefresh={onRefresh} progressViewOffset={insets.top} colors={[palette.ink]} tintColor={palette.ink} />
+          )
+        }
+        ListHeaderComponent={
+          <View onLayout={({ nativeEvent }) => setSheetTop(nativeEvent.layout.height - corner.sheet)} style={{ backgroundColor: grounds[ground].base }}>
+            <View style={[styles.zone, { paddingTop: insets.top + space.md }]}>
+              {top}
+              {zone}
+            </View>
+            <View style={styles.listTop} />
+          </View>
+        }
+        renderSectionHeader={({ section }) => (
+          <View style={styles.listTitle}>{section.title ? <SectionTitle>{section.title}</SectionTitle> : null}</View>
+        )}
+        renderItem={({ item, section }) => <View style={styles.listRow}>{renderItem(item, section)}</View>}
+        ListEmptyComponent={empty ? <View style={styles.listRow}>{empty}</View> : null}
+        ListFooterComponent={footer ? <View style={styles.listRow}>{footer}</View> : null}
+      />
+      {strip}
+      {overTabBar ? null : <SystemBarStrip color={palette.white} />}
     </View>
   );
 }
@@ -130,19 +217,19 @@ export function titleSize(name: string, small = false) {
 export function BigTitle({ children, ground, small = false }: { children: string; ground: Ground; small?: boolean }) {
   return (
     <Text accessibilityRole="header" style={[titleSize(children, small), { color: textOn(ground) }]}>
-      {children}
+      {typeset(children)}
     </Text>
   );
 }
 
 export function Lead({ children, ground }: { children: string; ground: Ground }) {
-  return <Text style={[type.body, { color: textOn(ground) }]}>{children}</Text>;
+  return <Text style={[type.body, { color: textOn(ground) }]}>{typeset(children)}</Text>;
 }
 
 export function SectionTitle({ children }: { children: string }) {
   return (
     <Text accessibilityRole="header" style={[type.section, styles.ink, styles.sectionTitle]}>
-      {children}
+      {typeset(children)}
     </Text>
   );
 }
@@ -182,10 +269,10 @@ export function FoodRow({
     >
       {food ? <FoodDot food={food} /> : null}
       <View style={styles.rowText}>
-        <Text style={[type.row, styles.ink]}>{title}</Text>
+        <Text style={[type.row, styles.ink]}>{typeset(title)}</Text>
         {detail || action ? (
           <Text style={[type.small, styles.muted]}>
-            {detail}
+            {undefined === detail ? null : typeset(detail)}
             {detail && action ? ' ' : ''}
             {action ? <Text style={styles.action}>{action}</Text> : null}
           </Text>
@@ -220,7 +307,7 @@ export function Notice({ children, tone = 'alert' }: { children: string; tone?: 
       accessibilityLiveRegion={'alert' === tone ? 'assertive' : 'none'}
       style={[styles.notice, { backgroundColor: skin.fill }]}
     >
-      <Text style={[type.label, { color: skin.text }]}>{children}</Text>
+      <Text style={[type.label, { color: skin.text }]}>{typeset(children)}</Text>
     </View>
   );
 }
@@ -249,7 +336,7 @@ export function Dialog({
         <View style={[styles.dialog, { paddingBottom: insets.bottom + space.xl }]} accessibilityViewIsModal>
           <ScrollView bounces={false} contentContainerStyle={styles.dialogContent} keyboardShouldPersistTaps="handled">
             <Text accessibilityRole="header" style={[type.dialog, styles.ink]}>
-              {title}
+              {typeset(title)}
             </Text>
             {children}
           </ScrollView>
@@ -268,6 +355,10 @@ const styles = StyleSheet.create({
 
   page: { flex: 1 },
   strip: { position: 'absolute', top: 0, left: 0, right: 0 },
+  behind: { position: 'absolute', top: 0, left: 0, right: 0, height: '50%' },
+  listTop: { height: corner.sheet, borderTopLeftRadius: corner.sheet, borderTopRightRadius: corner.sheet, backgroundColor: palette.white },
+  listTitle: { paddingHorizontal: gutter, paddingBottom: space.sm, backgroundColor: palette.white },
+  listRow: { paddingHorizontal: gutter, paddingBottom: space.md, backgroundColor: palette.white },
   bottomStrip: { position: 'absolute', bottom: 0, left: 0, right: 0 },
   scroll: { flexGrow: 1 },
   zone: { paddingHorizontal: gutter, paddingBottom: 28, gap: space.md },

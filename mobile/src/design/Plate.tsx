@@ -15,8 +15,8 @@ const CRACKS = [
 export type PlateView = 'whole' | 'left' | 'corner';
 
 const FOOD_PLACE: Record<PlateView, readonly [x: number, y: number, scale: number]> = {
-  whole: [130, 130, 5],
-  left: [84, 168, 4.7],
+  whole: [91, 91, 6.5],
+  left: [60, 144, 5.6],
   corner: [128, 222, 3.9],
 };
 

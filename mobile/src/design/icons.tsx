@@ -12,6 +12,7 @@ const shapes = {
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   right: '<path d="M9 5l7 7-7 7"/>',
   down: '<path d="M5 9l7 7 7-7"/>',
+  search: '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4 4"/>',
   play: '<path d="M8 5.500l11 6.500-11 6.500z" fill="currentColor"/>',
   pause: '<path d="M8.500 6v12M15.500 6v12"/>',
   pencil: '<path d="M5 19l1-4L16 5l3 3L9 18zM14 7l3 3"/>',
